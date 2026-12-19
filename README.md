@@ -91,7 +91,7 @@ Ensure you have the following installed on your system:
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/yourusername/catching-new.git
+   git clone https://github.com/aayushlahoti/catching-new.git
    cd catching-new
    ```
 
@@ -354,7 +354,7 @@ I welcome contributions from the community! Here's how you can help:
 
 1. **Fork the repository**
    ```bash
-   git clone https://github.com/yourusername/catching-new.git
+   git clone https://github.com/aayushlahoti/catching-new.git
    cd catching-new
    ```
 
