@@ -2,10 +2,9 @@
   "name": "catching-new-workspace",
   "version": "1.0.0",
   "scripts": {
-    "dev": "npm run dev --prefix CATCHING",
-    "server": "npm run server --prefix CATCHING",
-    "client": "npm run client --prefix CATCHING",
-    "test": "npm run test --prefix CATCHING",
-    "build": "npm run build --prefix CATCHING"
+    "start": "node server.js",
+    "build": "npm install --prefix Frontend && npm run build --prefix Frontend",
+    "dev": "node server.js",
+    "test": "jest"
   }
 }
