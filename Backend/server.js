@@ -1,6 +1,7 @@
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 const app = require("./app.js");
 const http = require("http");
-require("dotenv").config();
 const { Server } = require("socket.io");
 const redisClient = require("./Redis/client.js");
 const presenceManager = require("./Redis/presence.js");
@@ -13,9 +14,6 @@ const chatController = require("./Controllers/chatCont.js");
 const chatSocket = require("./sockets/chatSocket.js");
 const requestController = require("./Controllers/requestCont.js");
 
-
-//connecting to database
-connectDB();
 
 const PORT = process.env.PORT || 8000;
 
@@ -50,6 +48,10 @@ onlineUsersTracker.initialize();
 
 const startServer = async () => {
     try {
+        // MongoDB-backed endpoints may be unavailable, but keep the HTTP server online.
+        connectDB().catch((error) => {
+            console.error('⚠️ MongoDB unavailable; server will continue without database features:', error.message);
+        });
         await redisClient.connect();
 
         setInterval(async () => {
@@ -94,7 +96,7 @@ const startServer = async () => {
             console.log(`   Network: http://${localIP}:${PORT}`);
         });
     } catch (error) {
-        console.error("Failed to start server:", error);
+        console.error('Failed to start server:', error.message);
         process.exit(1);
     }
 };

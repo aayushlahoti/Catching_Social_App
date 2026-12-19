@@ -123,7 +123,9 @@ NODE_ENV=development
 CLIENT_URL=http://localhost:5173
 
 # Database
-MONGO_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/?appName=<app-name>
+MONGO_URI=mongodb+srv://<username>:<url-encoded-password>@<cluster>.mongodb.net/?appName=<app-name>
+MONGO_DB_NAME=catching_new
+MONGO_AUTH_SOURCE=admin
 DB_USER=your_mongodb_user
 DB_PASSWORD=your_mongodb_password
 
@@ -134,13 +136,16 @@ JWT_REFRESH_TOKEN_SECRET=your_refresh_token_secret
 JWT_REFRESH_TOKEN_EXPIRES_IN=30d
 
 # Redis Cache & Presence
-REDIS_URL=redis://:<password>@<host>:<port>
-REDIS_TLS=false
+REDIS_URL=rediss://default:<url-encoded-password>@<host>:<port>
+# For local Redis, use REDIS_URL=redis://localhost:6379 and REDIS_TLS=false
+REDIS_TLS=true
 ```
 
 **Note:** Replace placeholder values with your actual credentials:
 - MongoDB URI from MongoDB Atlas or your local MongoDB instance
 - Redis connection string from your Redis provider
+- The MongoDB username/password must be a **Database Access** user; percent-encode reserved URI characters in credentials (for example, `@` as `%40`). Set `MONGO_AUTH_SOURCE` to the database where that user was created if it is not `admin`.
+- Use a Redis endpoint reachable from the machine running the app. A provider's private/internal hostname may only work inside that provider's network. Use `rediss://` (or `REDIS_TLS=true`) when the provider requires TLS, and include the provider-issued username/password. Local Redis usually uses `redis://localhost:6379` with TLS disabled.
 - JWT secrets with strong, unique keys
 - CLIENT_URL with your frontend deployment URL in production
 

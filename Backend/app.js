@@ -9,7 +9,7 @@ const chatRoute = require('./Routes/chatRoute.js');
 const requestRoute = require('./Routes/requestRoute.js');
 const cors = require('cors');
 const path = require('path');
-require('dotenv').config();
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const app = express();
 

@@ -1,5 +1,6 @@
 //one time for the online presence of the user 
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 const redis = require('redis');
 
 
@@ -27,12 +28,14 @@ class RedisClient {
             if (process.env.REDIS_URL && process.env.REDIS_URL.trim() !== '') {
                 console.log('Connecting to Redis using REDIS_URL...');
                 
-                // Parse the connection URL provided by Render
+                // Parse the connection URL provided by the Redis provider.
                 const url = new URL(process.env.REDIS_URL);
+                const tlsEnabled = url.protocol === 'rediss:' || process.env.REDIS_TLS?.toLowerCase() === 'true';
                 
                 redisOptions.socket = {
                     host: url.hostname,
                     port: parseInt(url.port) || 6379,
+                    ...(tlsEnabled ? { tls: true } : {}),
                     reconnectStrategy: (retries) => {
                         if (retries > 3) {
                             console.error('Redis: Max retries reached. Continuing without Redis.');
@@ -42,24 +45,14 @@ class RedisClient {
                     }
                 };
 
-                // Enable TLS if URL uses rediss:// protocol
-                if (url.protocol === 'rediss:') {
-                    redisOptions.socket.tls = true;
-                    redisOptions.socket.rejectUnauthorized = false; // For Render's self-signed certificates
-                }
-
-                // Extract password from URL if present
-                if (url.password) {
-                    redisOptions.password = decodeURIComponent(url.password);
-                }
-
-                // Extract username if present (username support for newer Redis versions)
-                if (url.username) {
-                    redisOptions.username = decodeURIComponent(url.username);
-                }
+                // URL credentials take precedence; allow individual vars as fallback.
+                const username = url.username ? decodeURIComponent(url.username) : process.env.REDIS_USERNAME;
+                const password = url.password ? decodeURIComponent(url.password) : process.env.REDIS_PASSWORD;
+                if (username) redisOptions.username = username;
+                if (password) redisOptions.password = password;
 
                 this.client = redis.createClient(redisOptions);
-                console.log(`Redis: Connecting to ${url.hostname}:${url.port}`);
+                console.log(`Redis: Connecting to ${url.hostname}:${url.port || 6379} (TLS: ${tlsEnabled})`);
                 
             } else {
                 // Fallback: Use individual environment variables (local development)
@@ -67,12 +60,15 @@ class RedisClient {
                 
                 const host = process.env.REDIS_HOST || 'localhost';
                 const port = parseInt(process.env.REDIS_PORT) || 6379;
-                const password = process.env.REDIS_PASSWORD ? process.env.REDIS_PASSWORD.trim() : null;
+                const password = process.env.REDIS_PASSWORD;
+                const username = process.env.REDIS_USERNAME;
                 const db = parseInt(process.env.REDIS_DB) || 0;
+                const tlsEnabled = process.env.REDIS_TLS?.toLowerCase() === 'true';
 
                 redisOptions.socket = {
                     host,
                     port,
+                    ...(tlsEnabled ? { tls: true } : {}),
                     reconnectStrategy: (retries) => {
                         if (retries > 3) {
                             console.error('Redis: Max retries reached. Continuing without Redis.');
@@ -82,16 +78,8 @@ class RedisClient {
                     }
                 };
 
-                // Enable TLS for Render connections
-                if (process.env.NODE_ENV === 'production' && process.env.REDIS_TLS === 'true') {
-                    redisOptions.socket.tls = true;
-                    redisOptions.socket.rejectUnauthorized = false; // For Render's self-signed certificates
-                }
-
-                // Only set password if it exists and is not 'null' or 'undefined'
-                if (password && password !== 'null' && password !== 'undefined') {
-                    redisOptions.password = password;
-                }
+                if (username) redisOptions.username = username;
+                if (password && password !== 'null' && password !== 'undefined') redisOptions.password = password;
 
                 // Set database number
                 if (db > 0) {
@@ -99,7 +87,7 @@ class RedisClient {
                 }
 
                 this.client = redis.createClient(redisOptions);
-                console.log(`Redis: Connecting to ${host}:${port} (TLS: ${redisOptions.socket.tls === true})`);
+                console.log(`Redis: Connecting to ${host}:${port} (TLS: ${tlsEnabled})`);
             }
 
             this.client.on('error', (err) => {
@@ -108,18 +96,28 @@ class RedisClient {
             });
             this.client.on('connect', () => {
                 console.log('Redis client connected');
-                this.isConnected = true;
             });
             this.client.on('ready', () => {
+                this.isConnected = true;
                 console.log('Redis client ready');
+            });
+            this.client.on('end', () => {
+                this.isConnected = false;
             });
 
             await this.client.connect().catch(err => {
-                console.error('Initial Redis connection failed. Continuing without Redis.');
+                this.isConnected = false;
+                console.error('Initial Redis connection failed. Continuing without Redis:', err.message);
+                if (/ENOTFOUND|EAI_AGAIN/i.test(err.message)) {
+                    console.error('Redis hostname did not resolve. Use an endpoint reachable from this machine; provider-internal hostnames only resolve inside that provider network.');
+                } else if (/WRONGPASS|NOAUTH|authentication/i.test(err.message)) {
+                    console.error('Check the Redis username/password and whether the endpoint requires TLS (rediss:// or REDIS_TLS=true).');
+                }
             });
             return this.client;
         } catch (err) {
-            console.error('Failed to initialize Redis client:', err);
+            this.isConnected = false;
+            console.error('Failed to initialize Redis client:', err.message);
             // Don't throw to allow server to start
         }
     }
