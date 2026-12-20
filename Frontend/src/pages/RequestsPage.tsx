@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
+import { getServerUrl } from '../utils/networkHelpers'
 import Button from '../components/Button'
 import './HomePage.css'
 
@@ -10,7 +11,7 @@ function RequestsPage() {
   const navigate = useNavigate()
   const [incoming, setIncoming] = useState<UserSnap[]>([])
   const [matches, setMatches] = useState<UserSnap[]>([])
-  const apiBaseUrl = (import.meta.env.VITE_SERVER_URL as string) || ''
+  const apiBaseUrl = getServerUrl() || (import.meta.env.VITE_SERVER_URL as string) || ''
 
   const joinUrl = (base: string, p: string) => {
     const b = base.replace(/\/+$/, '')

@@ -152,14 +152,24 @@ REDIS_TLS=true
 ### Running the Application
 
 **Development Mode:**
+Open two terminals from the project root and start both servers:
+
+Terminal 1 (backend):
 ```bash
 npm run dev
 ```
 
-This will:
-- Start the backend server on `http://localhost:8000` (or your specified PORT)
-- Frontend development server runs on `http://localhost:5173`
-- Both support hot-reload for active development
+Terminal 2 (frontend):
+```bash
+npm run dev --prefix Frontend
+```
+
+The frontend listens on all network interfaces. On the host computer, use
+`http://localhost:5173`; from another device on the same Wi-Fi/LAN, use
+`http://<host-computer-LAN-IP>:5173` (the backend prints its LAN IP at startup).
+If the page is unreachable, allow Node.js or inbound TCP ports `5173` and `8000`
+through Windows Defender Firewall on private networks. Both devices must be on
+the same network, without guest-network/client isolation.
 
 **Production Mode:**
 ```bash
