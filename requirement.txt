@@ -1,0 +1,45 @@
+# npm dependency inventory for this JavaScript project (not a Python/pip file).
+# Install the backend dependencies from the repository root with: npm install
+# Install frontend dependencies with: npm install --prefix Frontend
+# package.json and Frontend/package.json are the authoritative npm manifests.
+
+# Backend runtime dependencies
+bcrypt@^6.0.0
+cookie-parser@^1.4.7
+cors@^2.8.5
+dotenv@^17.2.3
+express@^4.21.2
+jsonwebtoken@^9.0.2
+mongoose@^8.19.1
+multer@^2.0.2
+redis@^4.7.0
+socket.io@^4.8.3
+
+# Root development/test dependency
+jest@^30.5.2
+
+# Frontend runtime dependencies
+@vitejs/plugin-react@^5.1.1
+catching-new-workspace@file:..
+leaflet@^1.9.4
+react@^19.2.0
+react-dom@^19.2.0
+react-leaflet@^4.2.1
+react-router-dom@^7.12.0
+socket.io-client@^4.8.3
+typescript@~5.9.3
+vite@^7.2.4
+
+# Frontend development dependencies
+@eslint/js@^9.39.1
+@types/leaflet@^1.9.21
+@types/node@^24.10.1
+@types/react@^19.2.5
+@types/react-dom@^19.2.3
+@types/react-leaflet@^2.8.3
+@types/react-router-dom@^5.3.3
+eslint@^9.39.1
+eslint-plugin-react-hooks@^7.0.1
+eslint-plugin-react-refresh@^0.4.24
+globals@^16.5.0
+typescript-eslint@^8.46.4
