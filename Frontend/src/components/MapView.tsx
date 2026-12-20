@@ -7,42 +7,107 @@ import { useSocket } from '../contexts/SocketContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getServerUrl } from '../utils/networkHelpers'
 import './MapView.css'
 
-// Helper component to center the map when coordinates change
-function RecenterAutomatically({ coords }: { coords: Coordinates }) {
+// Escape untrusted strings before interpolating into Leaflet divIcon HTML
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function formatDistance(distanceKm?: number): string | null {
+  if (distanceKm == null || !Number.isFinite(distanceKm)) return null
+  if (distanceKm < 1) {
+    return `${Math.round(distanceKm * 1000)} m away`
+  }
+  return `${distanceKm.toFixed(2)} km away`
+}
+
+// Center only once on the initial GPS lock so users can pan freely to explore nearby people
+function CenterOnFirstFix({ coords }: { coords: Coordinates }) {
   const map = useMap()
+  const hasCenteredRef = useRef(false)
+
   useEffect(() => {
-    map.setView([coords.lat, coords.lng], map.getZoom())
+    if (!hasCenteredRef.current) {
+      map.setView([coords.lat, coords.lng], map.getZoom())
+      hasCenteredRef.current = true
+    }
   }, [coords, map])
+
   return null
 }
 
+// Handles explicit "Recenter" button clicks
+function RecenterControl({ coords }: { coords: Coordinates }) {
+  const map = useMap()
+  return (
+    <button
+      type="button"
+      className="map-recenter-btn"
+      onClick={() => map.flyTo([coords.lat, coords.lng], Math.max(map.getZoom(), 14), { duration: 0.6 })}
+      title="Center on my location"
+    >
+      ⌖
+    </button>
+  )
+}
 
 function MapView() {
   const { currentCoords, isRequesting, error: locationError } = useLocation()
-  const { nearbyUsers } = useSocket()
+  const { nearbyUsers, connected, radiusKm } = useSocket()
   const { user } = useAuth()
   const navigate = useNavigate()
-  const apiBaseUrl = useMemo(() => getServerUrl(), []);
+  const [sendingToId, setSendingToId] = useState<string | null>(null)
+  const apiBaseUrl = useMemo(() => getServerUrl(), [])
 
   const joinUrl = (base: string, p: string) => {
+    const normalizedPath = p.replace(/\\/g, '/').replace(/^\/+/, '')
+    if (!base) return `/${normalizedPath}`
     const b = base.replace(/\/+$/, '')
-    const path = p.replace(/^\/+/, '')
-    return `${b}/${path}`
+    return `${b}/${normalizedPath}`
   }
 
-  const avatarMarker = (avatarUrl?: string | null) =>
-    divIcon({
-      className: 'avatar-marker',
-      html: `<div class="avatar-marker__inner" style="background-image:url('${avatarUrl ? joinUrl(apiBaseUrl, avatarUrl) : ''
-        }')"></div>`,
-      iconSize: [44, 44],
-      iconAnchor: [22, 22],
-      popupAnchor: [0, -18],
+  const createUserMarker = ({
+    name,
+    avatarUrl,
+    isSelf,
+  }: {
+    name: string
+    avatarUrl?: string | null
+    isSelf: boolean
+  }) => {
+    const safeName = escapeHtml(name || (isSelf ? 'You' : 'User'))
+    const initial = escapeHtml((name || (isSelf ? 'Y' : '?')).trim().charAt(0).toUpperCase() || '?')
+    const resolvedAvatar = avatarUrl ? encodeURI(joinUrl(apiBaseUrl, avatarUrl)) : ''
+
+    const innerStyle = resolvedAvatar
+      ? `style="background-image:url('${escapeHtml(resolvedAvatar)}')"`
+      : ''
+
+    return divIcon({
+      className: `avatar-marker ${isSelf ? 'avatar-marker--self' : 'avatar-marker--other'}`,
+      html: `
+        <div class="avatar-marker__wrap">
+          ${isSelf ? '<div class="avatar-marker__pulse"></div>' : ''}
+          <div class="avatar-marker__inner ${resolvedAvatar ? 'has-image' : 'no-image'}" ${innerStyle}>
+            ${resolvedAvatar ? '' : `<span class="avatar-marker__initial">${initial}</span>`}
+          </div>
+          ${!isSelf ? '<span class="avatar-marker__online-dot"></span>' : ''}
+          <span class="avatar-marker__label">${isSelf ? 'You' : safeName}</span>
+        </div>
+      `,
+      iconSize: [48, 64],
+      iconAnchor: [24, 24],
+      popupAnchor: [0, -24],
     })
+  }
 
   if (locationError) {
     return (
@@ -65,7 +130,18 @@ function MapView() {
     )
   }
 
-  const radiusMeters = 3 * 1000
+  const radiusMeters = radiusKm * 1000
+  const myId = user?.id ? String(user.id) : null
+  const visibleNearbyUsers = nearbyUsers.filter((u) => {
+    if (!u || !u.id) return false
+    if (myId && String(u.id) === myId) return false
+    return (
+      typeof u.coords?.lat === 'number' &&
+      Number.isFinite(u.coords.lat) &&
+      typeof u.coords?.lng === 'number' &&
+      Number.isFinite(u.coords.lng)
+    )
+  })
 
   return (
     <div className="map-view-root">
@@ -80,66 +156,104 @@ function MapView() {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        <RecenterAutomatically coords={currentCoords} />
+        <CenterOnFirstFix coords={currentCoords} />
+        <RecenterControl coords={currentCoords} />
 
-        <Marker
-          position={[currentCoords.lat, currentCoords.lng]}
-          icon={avatarMarker(user?.profileImage?.path)}
-        >
-          <Popup>You are here</Popup>
-        </Marker>
-
+        {/* Current user's 3 km discovery radius */}
         <Circle
           center={[currentCoords.lat, currentCoords.lng]}
           radius={radiusMeters}
           pathOptions={{
-            color: '#7ecbff',
+            color: '#4ea8ff',
+            weight: 2,
             fillColor: '#7ecbff',
-            fillOpacity: 0.25,
+            fillOpacity: 0.16,
           }}
         />
 
-        {nearbyUsers.map(u => (
-          <Marker
-            key={u.id}
-            position={[u.coords.lat, u.coords.lng]}
-            icon={avatarMarker(u.avatarUrl)}
-          >
-            <Popup>
-              <div className="user-popup">
-                <strong>{u.name}</strong>
-                {u.distanceKm != null && <div>{u.distanceKm.toFixed(2)} km away</div>}
-                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                  <button
-                    className="popup-btn view"
-                    onClick={() => navigate(`/profile/${u.id}`)}
-                  >
-                    View
-                  </button>
-                  <button
-                    className="popup-btn catch"
-                    onClick={async () => {
-                      const res = await api.authenticatedRequest('/api/requests/send', {
-                        method: 'POST',
-                        body: JSON.stringify({ targetUserId: u.id }),
-                      })
-                      if (res.success) {
-                        alert(`Catch request sent to ${u.name}!`)
-                      } else {
-                        alert(res.message || 'Failed to send request.')
-                      }
-                    }}
-                  >
-                    Catch
-                  </button>
+        {/* Current user marker */}
+        <Marker
+          position={[currentCoords.lat, currentCoords.lng]}
+          zIndexOffset={1000}
+          icon={createUserMarker({
+            name: user?.username || 'You',
+            avatarUrl: user?.profileImage?.path,
+            isSelf: true,
+          })}
+        >
+          <Popup>
+            <div className="user-popup">
+              <strong>{user?.username || 'You'} (You)</strong>
+              <div className="user-popup__meta">Sharing live location within {radiusKm} km</div>
+            </div>
+          </Popup>
+        </Marker>
+
+        {/* Nearby active users within 3 km */}
+        {visibleNearbyUsers.map((u) => {
+          const distanceText = formatDistance(u.distanceKm)
+          return (
+            <Marker
+              key={u.id}
+              position={[u.coords.lat, u.coords.lng]}
+              icon={createUserMarker({
+                name: u.name,
+                avatarUrl: u.avatarUrl,
+                isSelf: false,
+              })}
+            >
+              <Popup>
+                <div className="user-popup">
+                  <strong>{u.name}</strong>
+                  {distanceText && <div className="user-popup__distance">{distanceText}</div>}
+                  {u.profession && u.profession !== 'Not specified' && (
+                    <div className="user-popup__meta">{u.profession}</div>
+                  )}
+                  {u.status && <div className="user-popup__status">{u.status}</div>}
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                    <button
+                      className="popup-btn view"
+                      onClick={() => navigate(`/profile/${u.id}`)}
+                    >
+                      View
+                    </button>
+                    <button
+                      className="popup-btn catch"
+                      disabled={sendingToId === u.id}
+                      onClick={async () => {
+                        setSendingToId(u.id)
+                        try {
+                          const res = await api.authenticatedRequest('/api/requests/send', {
+                            method: 'POST',
+                            body: JSON.stringify({ targetUserId: u.id }),
+                          })
+                          if (res.success) {
+                            alert(`Catch request sent to ${u.name}!`)
+                          } else {
+                            alert(res.message || 'Failed to send request.')
+                          }
+                        } finally {
+                          setSendingToId(null)
+                        }
+                      }}
+                    >
+                      {sendingToId === u.id ? 'Sending...' : 'Catch'}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
+              </Popup>
+            </Marker>
+          )
+        })}
       </MapContainer>
 
-      <div className="map-status-badge">NEARBY USERS</div>
+      <div className="map-status-badge">
+        <span className={`map-status-dot ${connected ? 'is-online' : 'is-syncing'}`} />
+        <span>
+          {visibleNearbyUsers.length} NEARBY · {radiusKm} KM
+        </span>
+      </div>
+
       <button className="map-requests-btn" onClick={() => navigate('/requests')}>
         Requests
       </button>

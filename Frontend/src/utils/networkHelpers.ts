@@ -36,10 +36,10 @@ export const getCurrentPort = (): string => {
 export const getServerUrl = (backendPort: number = 8000): string => {
   const host = getCurrentHost();
   const protocol = window.location.protocol;
-  
-  // If we're on a local network IP or localhost, construct URL with backend port
-  const ipRegex = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
-  if (isLocalhost() || ipRegex.test(host)) {
+
+  // In development, connect directly to the backend using whichever LAN
+  // address or hostname the browser used to reach Vite.
+  if (import.meta.env.DEV) {
     return `${protocol}//${host}:${backendPort}`;
   }
   
@@ -56,12 +56,12 @@ export const getServerUrl = (backendPort: number = 8000): string => {
  */
 export const getSocketUrl = (backendPort: number = 8000): string => {
   const host = getCurrentHost();
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  
-  // If we're on a local network IP or localhost, append the port
-  const ipRegex = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
-  if (isLocalhost() || ipRegex.test(host)) {
-    return `${protocol.replace(':', '')}//${host}:${backendPort}`;
+  const protocol = window.location.protocol;
+
+  // Socket.IO also needs the backend port when the frontend is opened from
+  // another device or through a machine hostname.
+  if (import.meta.env.DEV) {
+    return `${protocol}//${host}:${backendPort}`;
   }
 
   // For production domains, use the current host relative to the browser

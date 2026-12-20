@@ -22,10 +22,23 @@ const server = http.createServer(app);
 // Socket.io initialization
 const io = new Server(server, {
     cors: {
-        origin: process.env.CLIENT_URL || 'http://localhost:5173',
+        origin: (origin, callback) => {
+            const allowedOrigins = [
+                process.env.CLIENT_URL,
+                'http://localhost:5173',
+                'http://127.0.0.1:5173'
+            ].filter(Boolean);
+            if (!origin || allowedOrigins.includes(origin) || origin.startsWith('http://192.168.')) {
+                callback(null, true);
+            } else {
+                callback(null, true); // Allow local network dev origins consistent with Express CORS
+            }
+        },
         methods: ["GET", "POST"],
+        credentials: true
     }
 });
+app.set('io', io);
 
 
 

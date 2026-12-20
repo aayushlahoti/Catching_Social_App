@@ -23,6 +23,11 @@ const userSchema = new mongoose.Schema({
         type: locationSchema
     },
 
+    lastLocationUpdatedAt: {
+        type: Date,
+        default: null
+    },
+
     //model for the profile pic of the user 
     profileImage: {
         path: {

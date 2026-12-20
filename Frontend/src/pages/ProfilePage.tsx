@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
+import { getServerUrl } from '../utils/networkHelpers'
 import { useAuth } from '../contexts/AuthContext'
 import './ProfilePage.css'
 
@@ -26,7 +27,7 @@ function ProfilePage() {
   const [uploading, setUploading] = useState(false)
 
   const isOwnProfile = !userId || userId === user?.id
-  const apiBaseUrl = useMemo(() => (import.meta.env.VITE_SERVER_URL as string) || '', [])
+  const apiBaseUrl = useMemo(() => getServerUrl() || (import.meta.env.VITE_SERVER_URL as string) || '', [])
 
   const joinUrl = (base: string, p: string) => {
     const b = base.replace(/\/+$/, '')

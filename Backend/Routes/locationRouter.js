@@ -2,28 +2,55 @@ const express = require('express');
 const router = express.Router();
 
 const { authMiddleware } = require('../middleware/auth.js');
-const { handleLocationUpdate, handleUserDisconnect } = require('../Controllers/locationCont.js');
+const {
+    DEFAULT_RADIUS_KM,
+    toFiniteNumber,
+    isValidLatLng
+} = require('../Redis/geo.js');
+const {
+    handleLocationUpdate,
+    handleUserDisconnect
+} = require('../Controllers/locationCont.js');
+const {
+    broadcastLocationUpdate,
+    notifyUserOffline
+} = require('../sockets/locationSocket.js');
 
-//route to update location 
+// Route to update location and retrieve nearby active users (default 3 km radius)
 router.post('/update-location', authMiddleware, async (req, res) => {
     try {
         const userId = String(req.user.userId);
-        const { latitude, longitude, radiusKm } = req.body;
-        if (!userId || latitude === undefined || longitude === undefined) {
+        const username = req.user.username || 'User';
+        const lat = toFiniteNumber(req.body?.latitude);
+        const lng = toFiniteNumber(req.body?.longitude);
+        const parsedRadius = toFiniteNumber(req.body?.radiusKm);
+        const radiusKm = parsedRadius && parsedRadius > 0 ? parsedRadius : DEFAULT_RADIUS_KM;
+
+        if (!userId || !isValidLatLng(lat, lng)) {
             return res.status(400).json({
                 success: false,
-                message: 'Missing required fields'
+                message: 'Valid latitude and longitude are required'
             });
         }
 
-        const nearbyUsers = await handleLocationUpdate({
-            userId,
-            latitude,
-            longitude,
-            radiusKm: radiusKm || 3
-        });
+        const io = req.app.get('io');
+        const nearbyUsers = io
+            ? await broadcastLocationUpdate(io, {
+                userId,
+                username,
+                latitude: lat,
+                longitude: lng,
+                radiusKm
+            })
+            : await handleLocationUpdate({
+                userId,
+                username,
+                latitude: lat,
+                longitude: lng,
+                radiusKm
+            });
 
-        if (!nearbyUsers) {
+        if (nearbyUsers == null) {
             return res.status(500).json({
                 success: false,
                 message: 'Failed to update location'
@@ -34,10 +61,10 @@ router.post('/update-location', authMiddleware, async (req, res) => {
             success: true,
             message: 'Location updated successfully',
             data: {
+                radiusKm,
                 nearbyUsers
             }
         });
-
     } catch (error) {
         console.error('location update error:', error);
         return res.status(500).json({
@@ -47,7 +74,7 @@ router.post('/update-location', authMiddleware, async (req, res) => {
     }
 });
 
-//remove the user's location 
+// Remove the user's location
 router.delete('/remove-location', authMiddleware, async (req, res) => {
     try {
         const userId = String(req.user.userId);
@@ -59,6 +86,11 @@ router.delete('/remove-location', authMiddleware, async (req, res) => {
         }
 
         await handleUserDisconnect(userId);
+        const io = req.app.get('io');
+        if (io) {
+            await notifyUserOffline(io, userId);
+        }
+
         res.status(200).json({
             success: true,
             message: 'Location removed successfully'
@@ -72,22 +104,40 @@ router.delete('/remove-location', authMiddleware, async (req, res) => {
     }
 });
 
-//getting nearby users (by coords)
+// Getting nearby users (by coords)
 router.get('/nearby', authMiddleware, async (req, res) => {
     try {
         const userId = String(req.user.userId);
-        const latitude = req.query.lat != null ? Number(req.query.lat) : undefined;
-        const longitude = req.query.lng != null ? Number(req.query.lng) : undefined;
-        const radiusKm = req.query.radiusKm != null ? Number(req.query.radiusKm) : 3;
+        const username = req.user.username || 'User';
+        const lat = toFiniteNumber(req.query.lat);
+        const lng = toFiniteNumber(req.query.lng);
+        const parsedRadius = toFiniteNumber(req.query.radiusKm);
+        const radiusKm = parsedRadius && parsedRadius > 0 ? parsedRadius : DEFAULT_RADIUS_KM;
 
-        if (!userId || latitude === undefined || longitude === undefined) {
+        if (!userId || !isValidLatLng(lat, lng)) {
             return res.status(400).json({
                 success: false,
-                message: 'Missing required fields'
+                message: 'Valid lat and lng query parameters are required'
             });
         }
 
-        const nearbyUsers = await handleLocationUpdate({ userId, latitude, longitude, radiusKm });
+        const io = req.app.get('io');
+        const nearbyUsers = io
+            ? await broadcastLocationUpdate(io, {
+                userId,
+                username,
+                latitude: lat,
+                longitude: lng,
+                radiusKm
+            })
+            : await handleLocationUpdate({
+                userId,
+                username,
+                latitude: lat,
+                longitude: lng,
+                radiusKm
+            });
+
         if (nearbyUsers == null) {
             return res.status(500).json({
                 success: false,
@@ -99,6 +149,7 @@ router.get('/nearby', authMiddleware, async (req, res) => {
             success: true,
             message: 'Nearby users retrieved successfully',
             data: {
+                radiusKm,
                 nearbyUsers
             }
         });
@@ -110,6 +161,5 @@ router.get('/nearby', authMiddleware, async (req, res) => {
         });
     }
 });
-
 
 module.exports = router;
