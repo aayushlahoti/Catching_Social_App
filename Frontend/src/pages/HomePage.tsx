@@ -13,7 +13,7 @@ function HomePage() {
       await api.logout()
       clearAuth()
       navigate('/auth')
-    } catch (error) {
+    } catch {
       // Even if logout fails, clear local auth state
       clearAuth()
       navigate('/auth')

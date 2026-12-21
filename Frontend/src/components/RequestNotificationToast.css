@@ -1,0 +1,223 @@
+.req-toast-stack {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(92vw, 390px);
+  pointer-events: none;
+}
+
+.req-toast {
+  pointer-events: auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: rgba(18, 18, 28, 0.92);
+  border: 1px solid rgba(255, 77, 106, 0.42);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48), 0 0 24px rgba(255, 77, 106, 0.18);
+  color: #fff;
+  cursor: pointer;
+  animation: reqToastPop 0.42s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.req-toast--match {
+  border-color: rgba(255, 92, 138, 0.65);
+  background: linear-gradient(135deg, rgba(46, 14, 34, 0.94), rgba(18, 18, 28, 0.94));
+}
+
+.req-toast--sent {
+  width: auto;
+  max-width: 100%;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border-color: rgba(255, 77, 106, 0.5);
+  gap: 8px;
+}
+
+.req-toast--sent.is-match {
+  background: linear-gradient(135deg, #ff4d6a, #ff758f);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.req-toast__heart-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+}
+
+.req-toast__heart-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 77, 106, 0.18);
+  border: 1.5px solid rgba(255, 77, 106, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ff4d6a;
+  animation: heartBeatPop 1.2s ease-in-out infinite;
+}
+
+.req-toast__heart-circle--match {
+  background: linear-gradient(135deg, #ff4d6a, #ff758f);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.heart-icon-svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  display: block;
+}
+
+.req-toast__count-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff1e38;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 21px;
+  text-align: center;
+  border: 2px solid #12121c;
+  box-shadow: 0 2px 10px rgba(255, 30, 56, 0.65);
+  animation: badgePop 0.45s cubic-bezier(0.22, 1.5, 0.36, 1) both;
+}
+
+.req-toast__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.req-toast__title {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #ff8fa3;
+  letter-spacing: 0.01em;
+}
+
+.req-toast__text {
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.req-toast__action {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: #ff2d55;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.req-toast__action--chat {
+  background: linear-gradient(135deg, #ff4d6a, #ff758f);
+}
+
+.req-toast__action:active {
+  transform: scale(0.94);
+}
+
+.req-toast__close {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 1.25rem;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.req-toast__close:hover {
+  color: #fff;
+}
+
+.req-toast__mini-heart {
+  color: #ff4d6a;
+  display: flex;
+  align-items: center;
+  animation: heartBeatPop 0.9s ease-out 2;
+}
+
+.req-toast--sent.is-match .req-toast__mini-heart {
+  color: #fff;
+}
+
+.req-toast__mini-heart .heart-icon-svg {
+  width: 18px;
+  height: 18px;
+}
+
+.req-toast__sent-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+@keyframes reqToastPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes heartBeatPop {
+  0%, 100% {
+    transform: scale(1);
+  }
+  20% {
+    transform: scale(1.18);
+  }
+  38% {
+    transform: scale(0.96);
+  }
+  56% {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes badgePop {
+  0% {
+    transform: scale(0);
+  }
+  70% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}

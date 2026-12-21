@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
 import { getServerUrl } from '../utils/networkHelpers'
+import { useSocket } from '../contexts/SocketContext'
 import Button from '../components/Button'
 import './HomePage.css'
 
@@ -9,44 +10,82 @@ type UserSnap = { id: string; username: string; avatarUrl?: string | null }
 
 function RequestsPage() {
   const navigate = useNavigate()
+  const { socket, incomingRequestCount, refreshRequests, notifyRequestSent } = useSocket()
   const [incoming, setIncoming] = useState<UserSnap[]>([])
   const [matches, setMatches] = useState<UserSnap[]>([])
+  const [busyId, setBusyId] = useState<string | null>(null)
   const apiBaseUrl = getServerUrl() || (import.meta.env.VITE_SERVER_URL as string) || ''
 
   const joinUrl = (base: string, p: string) => {
+    const normalizedPath = p.replace(/\\/g, '/').replace(/^\/+/, '')
+    if (!base) return `/${normalizedPath}`
     const b = base.replace(/\/+$/, '')
-    const path = p.replace(/^\/+/, '')
-    return `${b}/${path}`
+    return `${b}/${normalizedPath}`
   }
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const [inRes, mRes] = await Promise.all([
       api.authenticatedRequest<{ requests: UserSnap[] }>('/api/requests/incoming'),
       api.authenticatedRequest<{ matches: UserSnap[] }>('/api/requests/matches'),
     ])
     if (inRes.success) setIncoming(inRes.data?.requests ?? [])
     if (mRes.success) setMatches(mRes.data?.matches ?? [])
-  }
+    refreshRequests()
+  }, [refreshRequests])
 
   useEffect(() => {
     load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [load])
 
-  const accept = async (fromUserId: string) => {
-    await api.authenticatedRequest('/api/requests/accept', {
-      method: 'POST',
-      body: JSON.stringify({ fromUserId }),
-    })
-    await load()
+  // Keep incoming requests and matches live without manual refresh
+  useEffect(() => {
+    if (!socket) return
+    const onUpdate = () => {
+      load()
+    }
+    socket.on('request_received', onUpdate)
+    socket.on('request_accepted', onUpdate)
+    socket.on('request_count_updated', onUpdate)
+    return () => {
+      socket.off('request_received', onUpdate)
+      socket.off('request_accepted', onUpdate)
+      socket.off('request_count_updated', onUpdate)
+    }
+  }, [socket, load])
+
+  const accept = async (u: UserSnap) => {
+    setBusyId(u.id)
+    // Optimistically move from incoming to matches for instant feel
+    setIncoming((prev) => prev.filter((item) => item.id !== u.id))
+    setMatches((prev) => (prev.some((m) => m.id === u.id) ? prev : [u, ...prev]))
+    try {
+      const res = await api.authenticatedRequest('/api/requests/accept', {
+        method: 'POST',
+        body: JSON.stringify({ fromUserId: u.id }),
+      })
+      if (res.success) {
+        notifyRequestSent(`Matched with ${u.username}!`, true)
+      } else {
+        await load()
+      }
+      refreshRequests()
+    } finally {
+      setBusyId(null)
+    }
   }
 
   const decline = async (fromUserId: string) => {
-    await api.authenticatedRequest('/api/requests/decline', {
-      method: 'POST',
-      body: JSON.stringify({ fromUserId }),
-    })
-    await load()
+    setBusyId(fromUserId)
+    setIncoming((prev) => prev.filter((item) => item.id !== fromUserId))
+    try {
+      await api.authenticatedRequest('/api/requests/decline', {
+        method: 'POST',
+        body: JSON.stringify({ fromUserId }),
+      })
+      refreshRequests()
+    } finally {
+      setBusyId(null)
+    }
   }
 
   const avatar = (u: UserSnap) =>
@@ -54,7 +93,7 @@ function RequestsPage() {
       <img
         src={joinUrl(apiBaseUrl, u.avatarUrl)}
         alt={u.username}
-        style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover' }}
+        style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
       />
     ) : (
       <div
@@ -65,10 +104,11 @@ function RequestsPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: 'rgba(255,255,255,0.12)',
-          border: '1px solid rgba(255,255,255,0.25)',
+          background: 'rgba(255,77,106,0.22)',
+          border: '1px solid rgba(255,77,106,0.45)',
           color: '#fff',
           fontWeight: 800,
+          flexShrink: 0,
         }}
       >
         {u.username?.slice(0, 1).toUpperCase()}
@@ -79,9 +119,29 @@ function RequestsPage() {
     <div className="home-page">
       <div className="home-container" style={{ textAlign: 'left', alignItems: 'stretch', gap: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h1 className="home-title" style={{ fontSize: 22, marginBottom: 0 }}>
-            Requests
-          </h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <h1 className="home-title" style={{ fontSize: 22, marginBottom: 0 }}>
+              Requests
+            </h1>
+            {incomingRequestCount > 0 && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  background: '#ff1e38',
+                  color: '#fff',
+                  fontSize: 12,
+                  fontWeight: 800,
+                  boxShadow: '0 4px 12px rgba(255,30,56,0.5)',
+                }}
+              >
+                ♥ {incomingRequestCount}
+              </span>
+            )}
+          </div>
           <Button
             style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.35)', color: '#fff' }}
             onClick={() => navigate('/map')}
@@ -91,46 +151,62 @@ function RequestsPage() {
         </div>
 
         <div style={{ marginTop: 6 }}>
-          <h2 style={{ color: '#fff', fontSize: 14, opacity: 0.85, margin: '10px 0' }}>Incoming</h2>
+          <h2 style={{ color: '#fff', fontSize: 14, opacity: 0.85, margin: '10px 0' }}>
+            Incoming ({incoming.length})
+          </h2>
           {incoming.length === 0 ? (
             <div style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13 }}>No incoming requests.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {incoming.map(u => (
+              {incoming.map((u) => (
                 <div
                   key={u.id}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    padding: 10,
+                    padding: 12,
                     borderRadius: 16,
                     background: 'rgba(255,255,255,0.08)',
-                    border: '1px solid rgba(255,255,255,0.14)',
+                    border: '1px solid rgba(255,77,106,0.28)',
+                    transition: 'transform 0.15s ease, background 0.15s ease',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                     {avatar(u)}
-                    <div style={{ color: '#fff', fontWeight: 700 }}>{u.username}</div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      onClick={() => accept(u.id)}
+                    <div
                       style={{
-                        padding: '8px 10px',
+                        color: '#fff',
+                        fontWeight: 700,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {u.username}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                    <button
+                      disabled={busyId === u.id}
+                      onClick={() => accept(u)}
+                      style={{
+                        padding: '8px 14px',
                         borderRadius: 999,
                         border: 'none',
-                        background: '#ffffff',
+                        background: '#ff2d55',
+                        color: '#fff',
                         cursor: 'pointer',
                         fontWeight: 700,
                       }}
                     >
-                      Accept
+                      Accept ♥
                     </button>
                     <button
+                      disabled={busyId === u.id}
                       onClick={() => decline(u.id)}
                       style={{
-                        padding: '8px 10px',
+                        padding: '8px 12px',
                         borderRadius: 999,
                         border: '1px solid rgba(255,255,255,0.3)',
                         background: 'transparent',
@@ -148,33 +224,45 @@ function RequestsPage() {
         </div>
 
         <div style={{ marginTop: 12 }}>
-          <h2 style={{ color: '#fff', fontSize: 14, opacity: 0.85, margin: '10px 0' }}>Matches</h2>
+          <h2 style={{ color: '#fff', fontSize: 14, opacity: 0.85, margin: '10px 0' }}>
+            Matches ({matches.length})
+          </h2>
           {matches.length === 0 ? (
             <div style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13 }}>No matches yet.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {matches.map(u => (
+              {matches.map((u) => (
                 <div
                   key={u.id}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    padding: 10,
+                    padding: 12,
                     borderRadius: 16,
                     background: 'rgba(255,255,255,0.08)',
                     border: '1px solid rgba(255,255,255,0.14)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                     {avatar(u)}
-                    <div style={{ color: '#fff', fontWeight: 700 }}>{u.username}</div>
+                    <div
+                      style={{
+                        color: '#fff',
+                        fontWeight: 700,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {u.username}
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
                     <button
                       onClick={() => navigate(`/profile/${u.id}`)}
                       style={{
-                        padding: '8px 10px',
+                        padding: '8px 12px',
                         borderRadius: 999,
                         border: '1px solid rgba(255,255,255,0.3)',
                         background: 'transparent',
@@ -185,12 +273,12 @@ function RequestsPage() {
                       Profile
                     </button>
                     <button
-                      onClick={() => navigate(`/chat/${u.id}`)}
+                      onClick={() => navigate(`/chat/${u.id}`, { state: { otherUser: u } })}
                       style={{
-                        padding: '8px 10px',
+                        padding: '8px 14px',
                         borderRadius: 999,
                         border: 'none',
-                        background: '#ff4d6a',
+                        background: 'linear-gradient(135deg, #ff4d6a, #ff758f)',
                         color: '#fff',
                         cursor: 'pointer',
                         fontWeight: 700,
@@ -210,4 +298,3 @@ function RequestsPage() {
 }
 
 export default RequestsPage
-

@@ -11,6 +11,7 @@ import LoginPage from './pages/LoginPage'
 import HomePage from './pages/HomePage'
 import LocationPermissionPage from './pages/LocationPermissionPage'
 import AuthGuard from './components/AuthGuard'
+import RequestNotificationToast from './components/RequestNotificationToast'
 import MapPage from './pages/MapPage'
 import ProfilePage from './pages/ProfilePage'
 import ChatPage from './pages/ChatPage'
@@ -84,6 +85,7 @@ function App() {
       <AuthProvider>
         <LocationProvider>
           <SocketProvider>
+            <RequestNotificationToast />
             <AppRoutes />
           </SocketProvider>
         </LocationProvider>

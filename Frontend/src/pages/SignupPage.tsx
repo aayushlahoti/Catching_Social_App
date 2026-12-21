@@ -12,10 +12,6 @@ function SignupPage() {
   const navigate = useNavigate()
   const { isAuthenticated } = useAuth()
 
-  // Redirect if already authenticated
-  if (isAuthenticated) {
-    return <Navigate to="/map" replace />
-  }
   const [formData, setFormData] = useState({
     username: '',
     password: '',
@@ -23,6 +19,11 @@ function SignupPage() {
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Redirect if already authenticated after all hooks have run.
+  if (isAuthenticated) {
+    return <Navigate to="/map" replace />
+  }
 
   const handleInputChange = (field: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData(prev => ({
@@ -69,7 +70,7 @@ function SignupPage() {
       } else {
         setErrors({ submit: result.message || 'Registration failed. Please try again.' })
       }
-    } catch (error) {
+    } catch {
       setErrors({ submit: 'Network error. Please try again.' })
     } finally {
       setIsSubmitting(false)

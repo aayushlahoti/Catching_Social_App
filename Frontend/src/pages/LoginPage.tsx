@@ -12,16 +12,17 @@ function LoginPage() {
   const navigate = useNavigate()
   const { setAuth, isAuthenticated } = useAuth()
 
-  // Redirect if already authenticated
-  if (isAuthenticated) {
-    return <Navigate to="/map" replace />
-  }
   const [formData, setFormData] = useState({
     username: '',
     password: '',
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Redirect if already authenticated after all hooks have run.
+  if (isAuthenticated) {
+    return <Navigate to="/map" replace />
+  }
 
   const handleInputChange = (field: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData(prev => ({
@@ -63,7 +64,7 @@ function LoginPage() {
       } else {
         setErrors({ submit: result.message || 'Invalid username or password' })
       }
-    } catch (error) {
+    } catch {
       setErrors({ submit: 'Network error. Please try again.' })
     } finally {
       setIsSubmitting(false)

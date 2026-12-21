@@ -97,6 +97,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   return <LocationContext.Provider value={value}>{children}</LocationContext.Provider>
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useLocation() {
   const ctx = useContext(LocationContext)
   if (!ctx) {

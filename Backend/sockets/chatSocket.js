@@ -14,9 +14,9 @@ module.exports = function chatSocket(io) {
         chatController.initializeChat(io, socket, String(userId));
 
         //message events 
-        socket.on('sendMessage', (data) => {
-            console.log(`Message received from ${userId}: ${data.receiverId}`);
-            chatController.sendMessage(io, socket, data);
+        socket.on('sendMessage', (data, ack) => {
+            console.log(`Message received from ${userId}: ${data?.receiverId}`);
+            chatController.sendMessage(io, socket, data, ack);
         });
 
         //message received acknowledgement
