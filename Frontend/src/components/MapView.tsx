@@ -61,7 +61,15 @@ function RecenterControl({ coords }: { coords: Coordinates }) {
 
 function MapView() {
   const { currentCoords, isRequesting, error: locationError } = useLocation()
-  const { nearbyUsers, connected, radiusKm } = useSocket()
+  const {
+    nearbyUsers,
+    connected,
+    radiusKm,
+    incomingRequestCount,
+    sentRequestIds,
+    markRequestSent,
+    notifyRequestSent,
+  } = useSocket()
   const { user } = useAuth()
   const navigate = useNavigate()
   const [sendingToId, setSendingToId] = useState<string | null>(null)
@@ -206,9 +214,6 @@ function MapView() {
                 <div className="user-popup">
                   <strong>{u.name}</strong>
                   {distanceText && <div className="user-popup__distance">{distanceText}</div>}
-                  {u.profession && u.profession !== 'Not specified' && (
-                    <div className="user-popup__meta">{u.profession}</div>
-                  )}
                   {u.status && <div className="user-popup__status">{u.status}</div>}
                   <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                     <button
@@ -218,26 +223,43 @@ function MapView() {
                       View
                     </button>
                     <button
-                      className="popup-btn catch"
-                      disabled={sendingToId === u.id}
+                      className={`popup-btn catch ${sentRequestIds.includes(u.id) ? 'is-sent' : ''}`}
+                      disabled={sendingToId === u.id || sentRequestIds.includes(u.id)}
                       onClick={async () => {
                         setSendingToId(u.id)
                         try {
-                          const res = await api.authenticatedRequest('/api/requests/send', {
-                            method: 'POST',
-                            body: JSON.stringify({ targetUserId: u.id }),
-                          })
+                          const res = await api.authenticatedRequest<{ status?: string }>(
+                            '/api/requests/send',
+                            {
+                              method: 'POST',
+                              body: JSON.stringify({ targetUserId: u.id }),
+                            }
+                          )
                           if (res.success) {
-                            alert(`Catch request sent to ${u.name}!`)
+                            const isMatch = res.data?.status === 'matched'
+                            if (!isMatch) markRequestSent(u.id)
+                            notifyRequestSent(
+                              isMatch
+                                ? `It's a match with ${u.name}!`
+                                : `Request sent to ${u.name}!`,
+                              isMatch
+                            )
                           } else {
-                            alert(res.message || 'Failed to send request.')
+                            if (res.message?.toLowerCase().includes('already sent')) {
+                              markRequestSent(u.id)
+                            }
+                            notifyRequestSent(res.message || 'Failed to send request.')
                           }
                         } finally {
                           setSendingToId(null)
                         }
                       }}
                     >
-                      {sendingToId === u.id ? 'Sending...' : 'Catch'}
+                      {sendingToId === u.id
+                        ? 'Sending...'
+                        : sentRequestIds.includes(u.id)
+                          ? 'Sent ♥'
+                          : 'Catch ♥'}
                     </button>
                   </div>
                 </div>
@@ -255,7 +277,15 @@ function MapView() {
       </div>
 
       <button className="map-requests-btn" onClick={() => navigate('/requests')}>
-        Requests
+        <svg viewBox="0 0 24 24" className="map-requests-heart" aria-hidden="true">
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+        </svg>
+        <span>Requests</span>
+        {incomingRequestCount > 0 && (
+          <span key={incomingRequestCount} className="map-requests-badge">
+            {incomingRequestCount > 99 ? '99+' : incomingRequestCount}
+          </span>
+        )}
       </button>
 
       <div

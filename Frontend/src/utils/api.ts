@@ -13,7 +13,7 @@ export interface LoginData {
   password: string
 }
 
-export interface ApiResponse<T = any> {
+export interface ApiResponse<T = unknown> {
   success: boolean
   data?: T
   message?: string
@@ -191,7 +191,7 @@ export const api = {
           message: 'Logout failed',
         }
       }
-    } catch (error) {
+    } catch {
       return {
         success: false,
         message: 'Network error. Please try again.',
@@ -200,14 +200,14 @@ export const api = {
   },
 
   // Generic authenticated request method
-  async authenticatedRequest<T = any>(
+  async authenticatedRequest<T = unknown>(
     url: string,
     options: RequestInit = {}
   ): Promise<ApiResponse<T>> {
     try {
-      const headers: Record<string, string> = { ...options.headers } as any
+      const headers = new Headers(options.headers)
       if (!(options.body instanceof FormData)) {
-        headers['Content-Type'] = 'application/json'
+        headers.set('Content-Type', 'application/json')
       }
 
       const response = await authenticatedFetch(`${apiBaseUrl}${url}`, {
@@ -234,7 +234,7 @@ export const api = {
           message: responseData.message || 'Request failed',
         }
       }
-    } catch (error) {
+    } catch {
       return {
         success: false,
         message: 'Network error. Please try again.',

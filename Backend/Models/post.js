@@ -8,6 +8,12 @@ const postSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    slot: {
+        type: Number,
+        min: 1,
+        max: 2,
+        required: true
+    },
     imageUrl: {
         type: String,
         required: true,
@@ -18,6 +24,6 @@ const postSchema = new mongoose.Schema({
 });
 
 //index for faster queries
-postSchema.index({ userId: 1 });
+postSchema.index({ userId: 1, slot: 1 }, { unique: true });
 
 module.exports = mongoose.model('Post', postSchema);

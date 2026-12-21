@@ -3,23 +3,63 @@ const fs = require('fs');
 const { isConnected } = require('../Database/db.js');
 
 
-//creating the post (only once)
+const removeUploadedFile = (filePath) => {
+    if (filePath && fs.existsSync(filePath)) {
+        try {
+            fs.unlinkSync(filePath);
+        } catch (error) {
+            console.error('Error removing post image', error);
+        }
+    }
+};
+
+const getPostsBySlot = (posts) => {
+    const slots = new Map();
+    const unassigned = [];
+
+    for (const post of posts) {
+        if (post.slot === 1 || post.slot === 2) {
+            if (!slots.has(post.slot)) slots.set(post.slot, post);
+        } else {
+            unassigned.push(post);
+        }
+    }
+
+    for (const post of unassigned) {
+        const availableSlot = [1, 2].find(slot => !slots.has(slot));
+        if (!availableSlot) break;
+        slots.set(availableSlot, post);
+    }
+
+    return slots;
+};
+
+// Create or replace one of the user's two profile posts.
 exports.uploadImage = async (req, res) => {
-    const userId = req.user?.userId || req.body.userId;
+    const userId = req.user?.userId;
+    let saved = false;
 
     try {
         if (!isConnected()) {
+            removeUploadedFile(req.file?.path);
             return res.status(503).json({
                 success: false,
                 message: "Database connection is not established. Please check your MONGO_URI in the .env file."
             });
         }
-        // validation 
-
         if (!userId) {
+            removeUploadedFile(req.file?.path);
             return res.status(400).json({
                 success: false,
                 message: "User ID is required"
+            });
+        }
+        const slot = Number(req.body.slot);
+        if (slot !== 1 && slot !== 2) {
+            removeUploadedFile(req.file?.path);
+            return res.status(400).json({
+                success: false,
+                message: "Post slot must be 1 or 2"
             });
         }
         if (!req.file) {
@@ -29,37 +69,31 @@ exports.uploadImage = async (req, res) => {
             });
         }
 
-        // checking if already has a post
-        const existingPost = await Post.findOne({ userId });
-        if (existingPost) {
-            // Cleanup: delete the newly uploaded file since the DB record won't be created
-            if (req.file.path) {
-                fs.unlinkSync(req.file.path);
-            }
-            return res.status(400).json({
-                success: false,
-                message: "User already has a post"
-            });
-        }
-
-        // creating post with image path 
-        const post = new Post({
-            userId,
-            imageUrl: req.file.path,
-            isSet: true
-        });
+        const posts = await Post.find({ userId }).sort({ createdAt: 1 });
+        const slots = getPostsBySlot(posts);
+        const existingPost = slots.get(slot);
+        const oldImagePath = existingPost?.imageUrl;
+        const post = existingPost || new Post({ userId, slot });
+        post.slot = slot;
+        post.imageUrl = req.file.path.replace(/\\/g, '/');
         await post.save();
+        saved = true;
+
+        if (oldImagePath && oldImagePath !== post.imageUrl) {
+            removeUploadedFile(oldImagePath);
+        }
 
         res.status(200).json({
             success: true,
-            message: "post uploaded successfully",
+            message: existingPost ? "Post replaced successfully" : "Post uploaded successfully",
             data: {
                 userId,
-                imageUrl: req.file.path,
-                isSet: true
+                slot,
+                imageUrl: `/${post.imageUrl.replace(/^\/+/, '')}`
             }
         });
     } catch (error) {
+        if (!saved) removeUploadedFile(req.file?.path);
         console.error('Error uploading image', error);
         res.status(500).json({
             success: false,
@@ -69,7 +103,7 @@ exports.uploadImage = async (req, res) => {
     }
 };
 
-//get user's post (single)
+// Get up to two profile posts, assigning any legacy post without a slot to its first open slot.
 exports.getPost = async (req, res) => {
     const { userId } = req.params;
     try {
@@ -84,16 +118,23 @@ exports.getPost = async (req, res) => {
             return res.status(400).json({ success: false, message: 'userId is required' });
         }
 
-        const post = await Post.findOne({ userId }).lean();
-        if (!post) {
-            return res.status(404).json({ success: false, message: 'Post not found' });
-        }
+        const userPosts = await Post.find({ userId }).sort({ createdAt: 1 }).lean();
+        const postsBySlot = getPostsBySlot(userPosts);
+        const posts = [1, 2]
+            .map(slot => {
+                const post = postsBySlot.get(slot);
+                return post ? {
+                    slot,
+                    imageUrl: post.imageUrl ? `/${String(post.imageUrl).replace(/\\/g, '/').replace(/^\/+/, '')}` : null
+                } : null;
+            })
+            .filter(Boolean);
 
         res.status(200).json({
             success: true,
             data: {
                 userId: String(userId),
-                imageUrl: post.imageUrl ? `/${String(post.imageUrl).replace(/\\/g, '/')}` : null
+                posts
             }
         });
     } catch (error) {

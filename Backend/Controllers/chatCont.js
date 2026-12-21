@@ -1,109 +1,218 @@
+const crypto = require('crypto');
 const redisClientWrapper = require('../Redis/client.js');
-// Access the raw redis client from the wrapper dynamically to ensure it's connected
+const { areMatched } = require('./requestCont.js');
 
+// Track multiple sockets/tabs per user so closing one tab doesn't wipe an active chat
+const userSocketSets = new Map(); // userId -> Set<socket.id>
+// In-memory chat fallback so messaging works smoothly even when Redis is disconnected
+const memChats = new Map();       // chatKey -> Array<messageData>
 
-const activeUsers = new Map();
+const CHAT_TTL_SECONDS = 60 * 60;
 
 const generateRoomId = (userId1, userId2) => {
-    return [userId1, userId2].sort().join('_');
+    return [String(userId1), String(userId2)].sort().join('_');
 };
 
-async function canChat(userId1, userId2) {
-    const client = redisClientWrapper.getClient();
-    if (!client) return false;
-    // mutual match is represented as membership in both users' sets
-    const [a, b] = await Promise.all([
-        client.sIsMember(`matches:${userId1}`, String(userId2)),
-        client.sIsMember(`matches:${userId2}`, String(userId1))
-    ]);
-    return Boolean(a) && Boolean(b);
+function getReadyClient() {
+    if (!redisClientWrapper.isConnected) return null;
+    return redisClientWrapper.getClient() || null;
 }
+
+function makeMessageId() {
+    if (typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+async function storeMessage(chatKey, messageData) {
+    if (!memChats.has(chatKey)) memChats.set(chatKey, []);
+    const list = memChats.get(chatKey);
+    list.push(messageData);
+    // Keep memory bounded per room
+    if (list.length > 500) list.splice(0, list.length - 500);
+
+    const client = getReadyClient();
+    if (client) {
+        try {
+            await client.rPush(chatKey, JSON.stringify(messageData));
+            await client.expire(chatKey, CHAT_TTL_SECONDS);
+        } catch (err) {
+            console.error('Redis rPush failed, kept in memory:', err.message);
+        }
+    }
+}
+
+async function loadMessages(chatKey) {
+    const client = getReadyClient();
+    if (client) {
+        try {
+            const raw = await client.lRange(chatKey, 0, -1);
+            if (Array.isArray(raw) && raw.length > 0) {
+                return raw.map((msg) => JSON.parse(msg));
+            }
+        } catch (err) {
+            console.error('Redis lRange failed, falling back to memory:', err.message);
+        }
+    }
+    return memChats.get(chatKey) ? [...memChats.get(chatKey)] : [];
+}
+
+async function deleteChatKey(chatKey) {
+    const existedMem = memChats.delete(chatKey);
+    let existedRedis = 0;
+
+    const client = getReadyClient();
+    if (client) {
+        try {
+            existedRedis = await client.del(chatKey);
+        } catch (err) {
+            console.error('Redis del chat failed:', err.message);
+        }
+    }
+    return existedMem || existedRedis > 0;
+}
+
+async function getUserChatKeys(userId) {
+    const uid = String(userId);
+    const keySet = new Set();
+
+    for (const key of memChats.keys()) {
+        const roomId = key.replace('chat_', '');
+        const [u1, u2] = roomId.split('_');
+        if (u1 === uid || u2 === uid) keySet.add(key);
+    }
+
+    const client = getReadyClient();
+    if (client) {
+        try {
+            const redisKeys = await client.keys(`chat_*${uid}*`);
+            for (const key of redisKeys) {
+                const roomId = key.replace('chat_', '');
+                const [u1, u2] = roomId.split('_');
+                if (u1 === uid || u2 === uid) keySet.add(key);
+            }
+        } catch (err) {
+            console.error('Redis keys lookup failed:', err.message);
+        }
+    }
+
+    return Array.from(keySet);
+}
+
+function isUserOnlineInChat(userId) {
+    const set = userSocketSets.get(String(userId));
+    return Boolean(set && set.size > 0);
+}
+
+exports.generateRoomId = generateRoomId;
+exports.loadMessages = loadMessages;
+exports.deleteChatKey = deleteChatKey;
+exports.getUserChatKeys = getUserChatKeys;
+exports.isUserOnlineInChat = isUserOnlineInChat;
 
 exports.initializeChat = async (io, socket, userId) => {
     try {
-        activeUsers.set(userId, socket.id);
-        socket.userId = userId;
+        const uid = String(userId);
+        socket.userId = uid;
 
-        socket.join(`user_${userId}`);
-        console.log(`User ${userId} initialized and connected.`);
+        if (!userSocketSets.has(uid)) userSocketSets.set(uid, new Set());
+        userSocketSets.get(uid).add(socket.id);
 
-        // FIX: The pattern was slightly off. Using * matches the suffix.
-        const chatKeys = await redisClientWrapper.getClient().keys(`chat_*${userId}*`);
+        socket.join(`user_${uid}`);
+        console.log(`User ${uid} initialized and connected (chat).`);
+
+        // Notify peers watching this user that they are online
+        socket.broadcast.emit('user_presence', { userId: uid, isOnline: true });
+
+        const chatKeys = await getUserChatKeys(uid);
         const activeChats = [];
 
         for (const key of chatKeys) {
-            const messages = await redisClientWrapper.getClient().lRange(key, 0, -1);
-            // key format is chat_user1_user2
+            const messages = await loadMessages(key);
             const roomId = key.replace('chat_', '');
             const [user1, user2] = roomId.split('_');
-            const otherUserId = user1 === userId ? user2 : user1;
+            const otherUserId = user1 === uid ? user2 : user1;
 
             activeChats.push({
-                roomId: roomId,
+                roomId,
                 otherUser: otherUserId,
-                messages: messages.map(msg => JSON.parse(msg))
+                messages,
             });
         }
 
         socket.emit('activeChats', activeChats);
-
     } catch (error) {
         console.error('Error in initializeChat:', error);
         socket.emit('error', 'Failed to initialize chat');
     }
 };
 
-exports.sendMessage = async (io, socket, data) => {
+exports.sendMessage = async (io, socket, data, ack) => {
     try {
-        const { receiverId, message } = data;
-        const senderId = socket.userId;
+        const senderId = String(socket.userId || '');
+        const receiverId = data?.receiverId ? String(data.receiverId) : '';
+        const text = typeof data?.message === 'string' ? data.message.trim() : '';
+        const clientTempId = data?.clientTempId ? String(data.clientTempId) : null;
 
-        if (!receiverId || !message || !senderId) {
-            return socket.emit('error', 'Invalid message data');
+        if (!receiverId || !text || !senderId) {
+            const errMsg = 'Invalid message data';
+            if (typeof ack === 'function') ack({ ok: false, error: errMsg });
+            return socket.emit('error', errMsg);
         }
 
-        const allowed = await canChat(String(senderId), String(receiverId));
+        const allowed = await areMatched(senderId, receiverId);
         if (!allowed) {
-            return socket.emit('error', 'Chat not allowed until request is accepted');
+            const errMsg = 'Chat not allowed until request is accepted';
+            if (typeof ack === 'function') ack({ ok: false, error: errMsg });
+            return socket.emit('error', errMsg);
         }
 
         const roomId = generateRoomId(senderId, receiverId);
-        const chatKey = `chat_${roomId}`; // REMOVED THE SPACE
+        const chatKey = `chat_${roomId}`;
 
+        const receiverOnline = isUserOnlineInChat(receiverId);
         const messageData = {
-            id: Date.now(),
+            id: makeMessageId(),
+            clientTempId,
+            roomId,
             senderId,
             receiverId,
-            message: message.trim(),
+            message: text,
             timestamp: new Date().toISOString(),
-            status: 'sent'
+            status: receiverOnline ? 'delivered' : 'sent',
         };
 
-        // Store in Redis
-        await redisClientWrapper.getClient().rPush(chatKey, JSON.stringify(messageData));
-        // Ephemeral: keep short TTL; disconnect cleanup will wipe immediately
-        await redisClientWrapper.getClient().expire(chatKey, 60 * 60);
+        await storeMessage(chatKey, messageData);
 
-        const receiverSocketId = activeUsers.get(receiverId);
-        if (receiverSocketId) {
-            io.to(receiverSocketId).emit('new_message', messageData);
-            messageData.status = 'delivered';
+        // Deliver to ALL active sockets/tabs of receiver
+        if (receiverOnline) {
+            io.to(`user_${receiverId}`).emit('new_message', messageData);
         }
 
+        // Confirm to sender (and sync sender's other tabs)
         socket.emit('message_sent', messageData);
+        socket.to(`user_${senderId}`).emit('message_sent', messageData);
 
+        if (typeof ack === 'function') {
+            ack({ ok: true, message: messageData });
+        }
     } catch (error) {
         console.error('Error in sendMessage:', error);
+        if (typeof ack === 'function') ack({ ok: false, error: 'Failed to send message' });
         socket.emit('error', 'Failed to send message');
     }
 };
 
 exports.handleTyping = async (socket, data) => {
     try {
-        const senderId = socket.userId;
+        const senderId = String(socket.userId || '');
         const { receiverId, isTyping = true } = data || {};
         if (!senderId || !receiverId) return;
-        socket.to(`user_${receiverId}`).emit('typing', { senderId, isTyping: Boolean(isTyping) });
+        socket.to(`user_${String(receiverId)}`).emit('typing', {
+            senderId,
+            isTyping: Boolean(isTyping),
+        });
     } catch (error) {
         console.error('Error in handleTyping:', error);
     }
@@ -111,10 +220,23 @@ exports.handleTyping = async (socket, data) => {
 
 exports.handleMessageReceived = async (socket, data) => {
     try {
-        const receiverId = socket.userId;
+        const receiverId = String(socket.userId || '');
         const { senderId, messageId } = data || {};
         if (!receiverId || !senderId || !messageId) return;
-        socket.to(`user_${senderId}`).emit('message_status', { messageId, status: 'read' });
+
+        // Best-effort status update in in-memory cache
+        const chatKey = `chat_${generateRoomId(senderId, receiverId)}`;
+        const list = memChats.get(chatKey);
+        if (list) {
+            const target = list.find((m) => String(m.id) === String(messageId));
+            if (target) target.status = 'read';
+        }
+
+        socket.to(`user_${String(senderId)}`).emit('message_status', {
+            messageId: String(messageId),
+            status: 'read',
+            readBy: receiverId,
+        });
     } catch (error) {
         console.error('Error in handleMessageReceived:', error);
     }
@@ -122,39 +244,59 @@ exports.handleMessageReceived = async (socket, data) => {
 
 exports.getChatHistory = async (socket, data) => {
     try {
-        const userId = socket.userId;
+        const userId = String(socket.userId || '');
         const { otherUserId } = data || {};
-        if (!userId || !otherUserId) return socket.emit('chat_history', []);
-        const roomId = generateRoomId(String(userId), String(otherUserId));
+        if (!userId || !otherUserId) {
+            return socket.emit('chat_history', { otherUserId: null, messages: [], isOnline: false });
+        }
+
+        const otherId = String(otherUserId);
+        const roomId = generateRoomId(userId, otherId);
         const chatKey = `chat_${roomId}`;
-        const messages = await redisClientWrapper.getClient().lRange(chatKey, 0, -1);
-        socket.emit('chat_history', messages.map(m => JSON.parse(m)));
+        const messages = await loadMessages(chatKey);
+
+        socket.emit('chat_history', {
+            roomId,
+            otherUserId: otherId,
+            isOnline: isUserOnlineInChat(otherId),
+            messages,
+        });
     } catch (error) {
         console.error('Error in getChatHistory:', error);
-        socket.emit('chat_history', []);
+        socket.emit('chat_history', { otherUserId: data?.otherUserId || null, messages: [], isOnline: false });
     }
 };
 
 exports.handleDisconnect = async (io, socket) => {
     try {
-        const userId = socket.userId;
+        const userId = socket.userId ? String(socket.userId) : '';
         if (!userId) return;
 
-        activeUsers.delete(userId);
-        console.log(`User ${userId} disconnected`);
+        const set = userSocketSets.get(userId);
+        if (set) {
+            set.delete(socket.id);
+            if (set.size > 0) {
+                console.log(`Chat socket closed for ${userId} (${set.size} still active)`);
+                return;
+            }
+            userSocketSets.delete(userId);
+        }
 
-        // Requirement: when either participant goes offline, wipe the chat immediately (no history).
-        const client = redisClientWrapper.getClient();
-        if (!client) return;
+        console.log(`User ${userId} fully disconnected (chat)`);
+        io.emit('user_presence', { userId, isOnline: false });
 
-        const chatKeys = await client.keys(`chat_*${userId}*`);
+        // Ephemeral requirement: when either participant goes completely offline, wipe chat.
+        const chatKeys = await getUserChatKeys(userId);
         for (const key of chatKeys) {
             const roomId = key.replace('chat_', '');
             const [user1, user2] = roomId.split('_');
-            const otherUserId = String(user1) === String(userId) ? user2 : user1;
+            const otherUserId = String(user1) === userId ? user2 : user1;
 
-            await client.del(key);
-            io.to(`user_${otherUserId}`).emit('chat_deleted', { roomId, reason: 'participant_offline' });
+            await deleteChatKey(key);
+            io.to(`user_${otherUserId}`).emit('chat_deleted', {
+                roomId,
+                reason: 'participant_offline',
+            });
             console.log(`Chat room ${key} deleted because ${userId} went offline.`);
         }
     } catch (error) {

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
 import { getServerUrl } from '../utils/networkHelpers'
 import { useAuth } from '../contexts/AuthContext'
+import { useSocket } from '../contexts/SocketContext'
 import './ProfilePage.css'
 
 type ProfilePayload = {
@@ -10,7 +11,6 @@ type ProfilePayload = {
   username: string
   profileImage?: { path?: string | null }
   age?: number
-  profesion?: string
   gender?: string
   status?: string
 }
@@ -18,13 +18,15 @@ type ProfilePayload = {
 function ProfilePage() {
   const navigate = useNavigate()
   const { user, logout, updateUser } = useAuth()
+  const { sentRequestIds, markRequestSent, notifyRequestSent } = useSocket()
   const { userId } = useParams<{ userId: string }>()
   const [profile, setProfile] = useState<ProfilePayload | null>(null)
-  const [postUrl, setPostUrl] = useState<string | null>(null)
+  const [postUrls, setPostUrls] = useState<(string | null)[]>([null, null])
   const [hasLiked, setHasLiked] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [editData, setEditData] = useState<Partial<ProfilePayload>>({})
   const [uploading, setUploading] = useState(false)
+  const [sendingRequest, setSendingRequest] = useState(false)
 
   const isOwnProfile = !userId || userId === user?.id
   const apiBaseUrl = useMemo(() => getServerUrl() || (import.meta.env.VITE_SERVER_URL as string) || '', [])
@@ -50,7 +52,6 @@ function ProfilePage() {
         if (res.success && res.data?.user) {
           setProfile(res.data.user)
           setEditData({
-            profesion: res.data.user.profesion,
             age: res.data.user.age,
             gender: res.data.user.gender,
             status: res.data.user.status,
@@ -65,17 +66,22 @@ function ProfilePage() {
     if (!id) return
 
     api
-      .authenticatedRequest<{ userId: string; imageUrl: string | null }>(`/api/posts/${id}`)
+      .authenticatedRequest<{ userId: string; posts?: { slot: number; imageUrl: string | null }[]; imageUrl?: string | null }>(`/api/posts/${id}`)
       .then(res => {
-        const imageUrl = res.data?.imageUrl ?? null
-        if (imageUrl && apiBaseUrl) {
-          setPostUrl(joinUrl(apiBaseUrl, imageUrl))
-        } else {
-          setPostUrl(null)
+        const urls: (string | null)[] = [null, null]
+        if (res.data?.posts) {
+          res.data.posts.forEach(post => {
+            if (post.slot >= 1 && post.slot <= 2 && post.imageUrl && apiBaseUrl) {
+              urls[post.slot - 1] = joinUrl(apiBaseUrl, post.imageUrl)
+            }
+          })
+        } else if (res.data?.imageUrl && apiBaseUrl) {
+          urls[0] = joinUrl(apiBaseUrl, res.data.imageUrl)
         }
+        setPostUrls(urls)
       })
       .catch(() => {
-        setPostUrl(null)
+        setPostUrls([null, null])
       })
   }, [userId, user?.id, apiBaseUrl])
 
@@ -108,6 +114,34 @@ function ProfilePage() {
       if (res.success) setHasLiked(true)
     } catch (e) {
       console.error(e)
+    }
+  }
+
+  const handleSendRequest = async () => {
+    if (!profile || isOwnProfile || sendingRequest || sentRequestIds.includes(profile.id)) return
+    setSendingRequest(true)
+    try {
+      const res = await api.authenticatedRequest<{ status?: string }>('/api/requests/send', {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId: profile.id }),
+      })
+      if (res.success) {
+        const isMatch = res.data?.status === 'matched'
+        if (!isMatch) markRequestSent(profile.id)
+        notifyRequestSent(
+          isMatch
+            ? `It's a match with ${profile.username}!`
+            : `Request sent to ${profile.username}!`,
+          isMatch
+        )
+      } else {
+        if (res.message?.toLowerCase().includes('already sent')) {
+          markRequestSent(profile.id)
+        }
+        notifyRequestSent(res.message || 'Failed to send request.')
+      }
+    } finally {
+      setSendingRequest(false)
     }
   }
 
@@ -154,9 +188,10 @@ function ProfilePage() {
     }
   }
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'pfp' | 'post') => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'pfp' | 'post', slot = 1) => {
     const file = e.target.files?.[0]
     if (!file) return
+    e.target.value = ''
 
     setUploading(true)
     const formData = new FormData()
@@ -164,22 +199,30 @@ function ProfilePage() {
     const fieldName = type === 'pfp' ? 'profileImage' : 'image'
 
     formData.append(fieldName, file)
+    if (type === 'post') formData.append('slot', String(slot))
 
     try {
-      const res = await api.authenticatedRequest(endpoint, {
+      const res = await api.authenticatedRequest<{
+        profileImage?: ProfilePayload['profileImage']
+        imageUrl?: string
+      }>(endpoint, {
         method: 'POST',
         body: formData,
       })
 
-      if (res.success) {
+      if (res.success && res.data) {
         if (type === 'pfp') {
           const newPfp = res.data.profileImage
           setProfile(prev => prev ? { ...prev, profileImage: newPfp } : null)
           updateUser({ profileImage: newPfp })
-        } else {
-          setPostUrl(joinUrl(apiBaseUrl, res.data.imageUrl))
+        } else if (res.data.imageUrl) {
+          setPostUrls(prev => {
+            const updated = [...prev]
+            updated[slot - 1] = joinUrl(apiBaseUrl, res.data.imageUrl)
+            return updated
+          })
         }
-        alert(`${type === 'pfp' ? 'Profile picture' : 'Post'} uploaded successfully!`)
+        alert(`${type === 'pfp' ? 'Profile picture' : `Post ${slot}`} uploaded successfully!`)
       } else {
         alert(res.message || 'Upload failed')
       }
@@ -247,18 +290,6 @@ function ProfilePage() {
 
           <div className="profile-info-grid">
             <div className="profile-info-item">
-              <span className="profile-info-label">Profession</span>
-              {isEditing ? (
-                <input
-                  className="edit-input"
-                  value={editData.profesion || ''}
-                  onChange={e => setEditData({ ...editData, profesion: e.target.value })}
-                />
-              ) : (
-                <span className="profile-info-value">{profile.profesion || 'None'}</span>
-              )}
-            </div>
-            <div className="profile-info-item">
               <span className="profile-info-label">Name</span>
               <span className="profile-info-value">{profile.username}</span>
             </div>
@@ -312,35 +343,65 @@ function ProfilePage() {
         </div>
 
         <div className="profile-right-col">
-          <div className="profile-image-card">
-            <img
-              src={postUrl || 'https://via.placeholder.com/600x800?text=No+Featured+Post'}
-              alt="Featured Post"
-              className="profile-main-image"
-            />
-            {isOwnProfile && !postUrl && (
-              <label className="post-upload-btn">
-                <span>UPLOAD FEATURED POST</span>
-                <input
-                  type="file"
-                  hidden
-                  accept="image/*"
-                  onChange={(e) => handlePhotoUpload(e, 'post')}
-                  disabled={uploading}
+          <div className="profile-posts-grid">
+            {postUrls.map((postUrl, index) => (
+              <div className="profile-image-card" key={index}>
+                <img
+                  src={postUrl || 'https://via.placeholder.com/600x800?text=Your+Post'}
+                  alt={`Profile post ${index + 1}`}
+                  className="profile-main-image"
                 />
-              </label>
-            )}
+                {isOwnProfile && (
+                  <label className="post-upload-btn">
+                    <span>{postUrl ? 'CHANGE POST' : 'ADD POST'}</span>
+                    <input
+                      type="file"
+                      hidden
+                      accept="image/*"
+                      onChange={(e) => handlePhotoUpload(e, 'post', index + 1)}
+                      disabled={uploading}
+                    />
+                  </label>
+                )}
+              </div>
+            ))}
           </div>
 
           <div className="profile-actions">
             {!isOwnProfile && (
-              <button
-                className="action-btn like"
-                onClick={handleLike}
-                style={{ backgroundColor: hasLiked ? '#ff4d6a' : '#ffffff', color: hasLiked ? '#ffffff' : '#ff4d6a' }}
-              >
-                <span style={{ fontSize: '32px' }}>{hasLiked ? '❤️' : '🤍'}</span>
-              </button>
+              <>
+                <button
+                  className="action-btn like"
+                  onClick={handleLike}
+                  style={{ backgroundColor: hasLiked ? '#ff4d6a' : '#ffffff', color: hasLiked ? '#ffffff' : '#ff4d6a' }}
+                  title="Like profile"
+                >
+                  <span style={{ fontSize: '32px' }}>{hasLiked ? '❤️' : '🤍'}</span>
+                </button>
+                <button
+                  className="action-btn catch"
+                  onClick={handleSendRequest}
+                  disabled={sendingRequest || sentRequestIds.includes(profile.id)}
+                  style={{
+                    padding: '0 22px',
+                    height: 54,
+                    borderRadius: 999,
+                    border: 'none',
+                    background: sentRequestIds.includes(profile.id) ? '#22c55e' : '#ff2d55',
+                    color: '#fff',
+                    fontWeight: 800,
+                    fontSize: '0.95rem',
+                    cursor: sentRequestIds.includes(profile.id) ? 'default' : 'pointer',
+                    boxShadow: '0 8px 20px rgba(255, 45, 85, 0.35)',
+                  }}
+                >
+                  {sendingRequest
+                    ? 'Sending...'
+                    : sentRequestIds.includes(profile.id)
+                      ? 'Sent ♥'
+                      : 'Catch ♥'}
+                </button>
+              </>
             )}
           </div>
         </div>

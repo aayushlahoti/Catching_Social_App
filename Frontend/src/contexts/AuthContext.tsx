@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getServerUrl } from '../utils/networkHelpers'
 
@@ -24,7 +24,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null)
   const [user, setUser] = useState<User | null>(null)
-  const [isRefreshing, setIsRefreshing] = useState(false)
+  const refreshPromiseRef = useRef<Promise<boolean> | null>(null)
 
   // Store token in memory only (not localStorage to prevent XSS)
   const setAuth = (token: string, userData: User) => {
@@ -36,15 +36,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(prev => (prev ? { ...prev, ...userData } : null))
   }
 
-  //this will try to restore sessions when the page is loaded 
-  useEffect(() => {
-    refreshAccessToken();
-  }, []);
-
-  const clearAuth = () => {
+  const clearAuth = useCallback(() => {
     setAccessToken(null)
     setUser(null)
-  }
+  }, [])
 
   const logout = async () => {
     try {
@@ -63,40 +58,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const refreshAccessToken = async (): Promise<boolean> => {
-    if (isRefreshing) {
-      return false
-    }
+  const refreshAccessToken = useCallback((): Promise<boolean> => {
+    if (refreshPromiseRef.current) return refreshPromiseRef.current
 
-    setIsRefreshing(true)
-    try {
-      const API_BASE_URL = getServerUrl()
-      const response = await fetch(`${API_BASE_URL}/api/users/refresh-token`, {
-        method: 'POST',
-        credentials: 'include', // Include cookies for refresh token
-      })
+    refreshPromiseRef.current = (async () => {
+      try {
+        const API_BASE_URL = getServerUrl()
+        const response = await fetch(`${API_BASE_URL}/api/users/refresh-token`, {
+          method: 'POST',
+          credentials: 'include',
+        })
 
-      if (response.ok) {
-        const data = await response.json()
-        const token = data?.data?.token
-        const refreshedUser = data?.data?.user
-        if (token) {
-          setAccessToken(token)
-          if (refreshedUser) {
-            setUser(refreshedUser)
+        if (response.ok) {
+          const data = await response.json()
+          const token = data?.data?.token
+          const refreshedUser = data?.data?.user
+          if (token) {
+            setAccessToken(token)
+            if (refreshedUser) setUser(refreshedUser)
+            return true
           }
-          setIsRefreshing(false)
-          return true
         }
+      } catch (error) {
+        console.error('Token refresh failed:', error)
       }
-    } catch (error) {
-      console.error('Token refresh failed:', error)
-    }
 
-    setIsRefreshing(false)
-    clearAuth()
-    return false
-  }
+      clearAuth()
+      return false
+    })().finally(() => {
+      refreshPromiseRef.current = null
+    })
+
+    return refreshPromiseRef.current
+  }, [clearAuth])
+
+  // Restore the session once on initial load.
+  useEffect(() => {
+    void refreshAccessToken()
+  }, [refreshAccessToken])
 
   const value: AuthContextType = {
     accessToken,
@@ -112,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext)
   if (context === undefined) {

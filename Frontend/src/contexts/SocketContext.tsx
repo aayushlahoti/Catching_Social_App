@@ -15,20 +15,72 @@ export interface NearbyUser {
   status?: string | null
   age?: number | null
   gender?: string | null
-  profession?: string | null
   coords: Coordinates
   distanceKm?: number
   updatedAt?: number
   isOnline?: boolean
 }
 
-export interface ChatMessage {
+export interface RequestUserSnap {
   id: string
+  username: string
+  avatarUrl?: string | null
+}
+
+export interface IncomingRequestAlert {
+  popKey: number
+  from: RequestUserSnap
+  pendingCount: number
+  timestamp: number
+}
+
+export interface MatchAlert {
+  popKey: number
+  user: RequestUserSnap
+  timestamp: number
+}
+
+export interface SentToast {
+  popKey: number
+  message: string
+  isMatch?: boolean
+}
+
+export interface ChatMessage {
+  id: string | number
+  clientTempId?: string | null
+  roomId?: string
   senderId: string
   receiverId: string
   message: string
   timestamp: string
-  status?: string
+  status?: 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | string
+}
+
+interface SocketNotification {
+  type: string
+  [key: string]: unknown
+}
+
+interface RequestReceivedPayload {
+  from?: RequestUserSnap
+  fromUserId?: string
+  pendingCount?: number
+  timestamp?: number
+  [key: string]: unknown
+}
+
+interface RequestAcceptedPayload {
+  pendingCount?: number
+  byUser?: RequestUserSnap
+  byUserId?: string
+  timestamp?: number
+  [key: string]: unknown
+}
+
+interface ChatDeletedPayload {
+  roomId?: string
+  [key: string]: unknown
 }
 
 interface SocketContextType {
@@ -36,8 +88,19 @@ interface SocketContextType {
   connected: boolean
   nearbyUsers: NearbyUser[]
   radiusKm: number
-  notifications: any[]
+  notifications: SocketNotification[]
   connectionError: string | null
+  incomingRequestCount: number
+  sentRequestIds: string[]
+  latestRequestAlert: IncomingRequestAlert | null
+  latestMatchAlert: MatchAlert | null
+  latestSentToast: SentToast | null
+  refreshRequests: () => Promise<void>
+  markRequestSent: (userId: string) => void
+  notifyRequestSent: (message: string, isMatch?: boolean) => void
+  dismissRequestAlert: () => void
+  dismissMatchAlert: () => void
+  dismissSentToast: () => void
 }
 
 const SocketContext = createContext<SocketContextType | undefined>(undefined)
@@ -88,11 +151,18 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const [socket, setSocket] = useState<Socket | null>(null)
   const [connected, setConnected] = useState(false)
   const [nearbyUsers, setNearbyUsers] = useState<NearbyUser[]>([])
-  const [notifications, setNotifications] = useState<any[]>([])
+  const [notifications, setNotifications] = useState<SocketNotification[]>([])
   const [connectionError, setConnectionError] = useState<string | null>(null)
+
+  const [incomingRequestCount, setIncomingRequestCount] = useState(0)
+  const [sentRequestIds, setSentRequestIds] = useState<string[]>([])
+  const [latestRequestAlert, setLatestRequestAlert] = useState<IncomingRequestAlert | null>(null)
+  const [latestMatchAlert, setLatestMatchAlert] = useState<MatchAlert | null>(null)
+  const [latestSentToast, setLatestSentToast] = useState<SentToast | null>(null)
 
   const coordsRef = useRef<Coordinates | null>(null)
   const userIdRef = useRef<string | null>(null)
+  const popCounterRef = useRef(0)
 
   useEffect(() => {
     coordsRef.current = currentCoords
@@ -110,15 +180,71 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     setNearbyUsers(normalizeNearbyUsers(users, userIdRef.current))
   }, [])
 
+  const refreshRequests = useCallback(async () => {
+    if (!accessToken) return
+    try {
+      const [inRes, outRes] = await Promise.all([
+        api.authenticatedRequest<{ requests?: RequestUserSnap[]; count?: number }>(
+          '/api/requests/incoming'
+        ),
+        api.authenticatedRequest<{ userIds?: string[] }>('/api/requests/outgoing'),
+      ])
+
+      if (inRes.success) {
+        const count =
+          typeof inRes.data?.count === 'number'
+            ? inRes.data.count
+            : inRes.data?.requests?.length ?? 0
+        setIncomingRequestCount(count)
+      }
+      if (outRes.success && Array.isArray(outRes.data?.userIds)) {
+        setSentRequestIds(outRes.data.userIds.map(String))
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, [accessToken])
+
+  const markRequestSent = useCallback((targetUserId: string) => {
+    const id = String(targetUserId)
+    setSentRequestIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+  }, [])
+
+  const notifyRequestSent = useCallback((message: string, isMatch = false) => {
+    popCounterRef.current += 1
+    setLatestSentToast({
+      popKey: popCounterRef.current,
+      message,
+      isMatch,
+    })
+  }, [])
+
+  const dismissRequestAlert = useCallback(() => setLatestRequestAlert(null), [])
+  const dismissMatchAlert = useCallback(() => setLatestMatchAlert(null), [])
+  const dismissSentToast = useCallback(() => setLatestSentToast(null), [])
+
+  // Auto-dismiss alerts cleanly
+  useEffect(() => {
+    if (!latestRequestAlert) return
+    const timer = window.setTimeout(() => setLatestRequestAlert(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [latestRequestAlert])
+
+  useEffect(() => {
+    if (!latestMatchAlert) return
+    const timer = window.setTimeout(() => setLatestMatchAlert(null), 7000)
+    return () => window.clearTimeout(timer)
+  }, [latestMatchAlert])
+
+  useEffect(() => {
+    if (!latestSentToast) return
+    const timer = window.setTimeout(() => setLatestSentToast(null), 3200)
+    return () => window.clearTimeout(timer)
+  }, [latestSentToast])
+
   // Establish authenticated Socket.IO connection
   useEffect(() => {
-    if (!accessToken) {
-      setSocket(null)
-      setConnected(false)
-      setNearbyUsers([])
-      setConnectionError(null)
-      return
-    }
+    if (!accessToken) return
 
     const newSocket = io(socketUrl, {
       transports: ['websocket', 'polling'],
@@ -131,14 +257,16 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       },
     })
 
+    // Keep the externally created socket in context for consumers.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSocket(newSocket)
 
     newSocket.on('connect', () => {
       setConnected(true)
       setConnectionError(null)
       newSocket.emit('join-map')
+      refreshRequests()
 
-      // Immediately share latest coordinates on connect/reconnect
       if (isValidCoords(coordsRef.current)) {
         newSocket.emit('send-location', {
           latitude: coordsRef.current.lat,
@@ -167,20 +295,59 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setNearbyUsers((prev) => prev.filter((u) => String(u.id) !== offlineId))
     })
 
-    newSocket.on('request_received', (payload: any) => {
+    newSocket.on('request_received', (payload: RequestReceivedPayload) => {
       setNotifications((prev) => [...prev, { type: 'request_received', ...payload }])
+      popCounterRef.current += 1
+      const fromUser: RequestUserSnap = payload?.from || {
+        id: String(payload?.fromUserId || ''),
+        username: 'Someone',
+        avatarUrl: null,
+      }
+      setIncomingRequestCount((prev) => {
+        const next =
+          typeof payload?.pendingCount === 'number' ? payload.pendingCount : prev + 1
+        setLatestRequestAlert({
+          popKey: popCounterRef.current,
+          from: fromUser,
+          pendingCount: next,
+          timestamp: payload?.timestamp || Date.now(),
+        })
+        return next
+      })
     })
 
-    newSocket.on('request_accepted', (payload: any) => {
+    newSocket.on('request_count_updated', (payload: { pendingCount?: number }) => {
+      if (typeof payload?.pendingCount === 'number') {
+        setIncomingRequestCount(Math.max(0, payload.pendingCount))
+      }
+    })
+
+    newSocket.on('request_accepted', (payload: RequestAcceptedPayload) => {
       setNotifications((prev) => [...prev, { type: 'request_accepted', ...payload }])
+      if (typeof payload?.pendingCount === 'number') {
+        setIncomingRequestCount(Math.max(0, payload.pendingCount))
+      }
+      const matchedId = String(payload?.byUser?.id || payload?.byUserId || '')
+      if (matchedId) {
+        setSentRequestIds((prev) => prev.filter((id) => id !== matchedId))
+        popCounterRef.current += 1
+        setLatestMatchAlert({
+          popKey: popCounterRef.current,
+          user: payload?.byUser || { id: matchedId, username: 'Match', avatarUrl: null },
+          timestamp: payload?.timestamp || Date.now(),
+        })
+      }
     })
 
-    newSocket.on('chat_deleted', (payload: any) => {
+    newSocket.on('chat_deleted', (payload: ChatDeletedPayload) => {
       setNotifications((prev) => [...prev, { type: 'chat_deleted', ...payload }])
     })
 
-    newSocket.on('notification', (notification: any) => {
-      setNotifications((prev) => [...prev, notification])
+    newSocket.on('notification', (notification: unknown) => {
+      const payload = notification && typeof notification === 'object'
+        ? notification as Record<string, unknown>
+        : { value: notification }
+      setNotifications((prev) => [...prev, { type: 'notification', ...payload }])
     })
 
     return () => {
@@ -190,8 +357,13 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setNearbyUsers([])
       setNotifications([])
       setConnectionError(null)
+      setIncomingRequestCount(0)
+      setSentRequestIds([])
+      setLatestRequestAlert(null)
+      setLatestMatchAlert(null)
+      setLatestSentToast(null)
     }
-  }, [accessToken, socketUrl, applyNearbyUsers])
+  }, [accessToken, socketUrl, applyNearbyUsers, refreshRequests])
 
   // Send live location updates over Socket.IO when connected
   useEffect(() => {
@@ -256,11 +428,23 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     radiusKm: NEARBY_RADIUS_KM,
     notifications,
     connectionError,
+    incomingRequestCount,
+    sentRequestIds,
+    latestRequestAlert,
+    latestMatchAlert,
+    latestSentToast,
+    refreshRequests,
+    markRequestSent,
+    notifyRequestSent,
+    dismissRequestAlert,
+    dismissMatchAlert,
+    dismissSentToast,
   }
 
   return <SocketContext.Provider value={value}>{children}</SocketContext.Provider>
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useSocket() {
   const ctx = useContext(SocketContext)
   if (!ctx) {
