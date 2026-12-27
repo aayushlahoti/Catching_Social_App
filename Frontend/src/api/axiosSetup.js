@@ -8,7 +8,7 @@ import { getApiBaseUrl } from '../utils/networkHelpers';
 const baseURL = getApiBaseUrl();
 
 const api  = axios.create({
-    baseURL: baseURL || import.meta.env.VITE_SERVER_URL,
+    baseURL: baseURL || undefined,
     withCredentials: true,
     headers: {
         'Content-Type': 'application/json',

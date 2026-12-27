@@ -173,7 +173,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   }, [user?.id])
 
   const socketUrl = useMemo(() => {
-    return getSocketUrl(8000) || window.location.origin
+    return getSocketUrl() || window.location.origin
   }, [])
 
   const applyNearbyUsers = useCallback((users: unknown) => {

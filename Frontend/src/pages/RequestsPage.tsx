@@ -14,7 +14,7 @@ function RequestsPage() {
   const [incoming, setIncoming] = useState<UserSnap[]>([])
   const [matches, setMatches] = useState<UserSnap[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
-  const apiBaseUrl = getServerUrl() || (import.meta.env.VITE_SERVER_URL as string) || ''
+  const apiBaseUrl = getServerUrl()
 
   const joinUrl = (base: string, p: string) => {
     const normalizedPath = p.replace(/\\/g, '/').replace(/^\/+/, '')

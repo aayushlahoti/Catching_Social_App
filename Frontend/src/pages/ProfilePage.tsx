@@ -29,7 +29,7 @@ function ProfilePage() {
   const [sendingRequest, setSendingRequest] = useState(false)
 
   const isOwnProfile = !userId || userId === user?.id
-  const apiBaseUrl = useMemo(() => getServerUrl() || (import.meta.env.VITE_SERVER_URL as string) || '', [])
+  const apiBaseUrl = useMemo(() => getServerUrl(), [])
 
   const joinUrl = (base: string, p: string) => {
     const b = base.replace(/\/+$/, '')
