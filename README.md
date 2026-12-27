@@ -157,12 +157,14 @@ REDIS_TLS=true
 1. Add your ngrok account token to the root `.env` as `NGROK_AUTHTOKEN` (do not
   commit this secret). The ngrok SDK is installed with the root dependencies.
 2. Install frontend dependencies once with `npm install --prefix Frontend`.
-3. Run `npm run dev` from the project root. This starts the backend and Vite,
-  then creates an HTTPS ngrok tunnel to Vite.
-4. Open the `https://...` URL printed as `HTTPS tunnel` on any device.
+3. Run `npm run dev` from the project root. This builds the frontend, starts
+  the Express app serving that production build, then creates an HTTPS ngrok
+  tunnel directly to the app server.
+4. Open the `https://...` URL printed as `Public HTTPS` on any device.
 
-API requests, uploaded assets, and Socket.IO are proxied through the same HTTPS
-origin, so browsers do not need to access the backend's plain-HTTP port directly.
+The device connects to the HTTPS URL; Express serves the page, API, uploaded
+assets, and Socket.IO from that same origin. The local upstream connection
+between ngrok and Express uses HTTP, but it is not exposed as the browser URL.
 The ngrok URL may change each run unless you configure a reserved domain using
 `NGROK_DOMAIN`. Ngrok requires an account/authtoken; free-plan browser notices
 may be shown when first opening a newly generated URL.
