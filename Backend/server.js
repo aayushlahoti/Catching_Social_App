@@ -1,5 +1,6 @@
 const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env"), override: true });
+if (process.env.SERVE_FRONTEND === 'true') process.env.NODE_ENV = 'production';
 const app = require("./app.js");
 const http = require("http");
 const { Server } = require("socket.io");

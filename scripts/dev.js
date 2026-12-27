@@ -9,7 +9,6 @@ const rootDir = path.resolve(__dirname, '..');
 const frontendDir = path.join(rootDir, 'Frontend');
 const viteBin = path.join(frontendDir, 'node_modules', 'vite', 'bin', 'vite.js');
 const backendPort = Number(process.env.PORT) || 8000;
-const frontendPort = Number(process.env.FRONTEND_PORT) || 5173;
 const children = [];
 let tunnel;
 let stopping = false;
@@ -85,6 +84,22 @@ async function waitForPort(port, label, child) {
   throw new Error(`${label} did not start listening on port ${port} within 60 seconds.`);
 }
 
+function buildFrontend() {
+  return new Promise((resolve, reject) => {
+    const build = spawn(process.execPath, [viteBin, 'build'], {
+      cwd: frontendDir,
+      env: process.env,
+      stdio: 'inherit',
+    });
+
+    build.once('error', reject);
+    build.once('exit', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Frontend build failed with exit code ${code}.`));
+    });
+  });
+}
+
 async function main() {
   if (!process.env.NGROK_AUTHTOKEN) {
     throw new Error('Set NGROK_AUTHTOKEN in the root .env file before running npm run dev.');
@@ -93,37 +108,37 @@ async function main() {
     throw new Error('Frontend dependencies are missing. Run npm install --prefix Frontend first.');
   }
 
-  process.env.PORT = String(backendPort);
-  process.env.FRONTEND_PORT = String(frontendPort);
+  console.log('Building the frontend for the HTTPS app...');
+  await buildFrontend();
+
   const backend = startChild(process.execPath, [path.join(rootDir, 'server.js')], {
     cwd: rootDir,
-    env: process.env,
+    env: {
+      ...process.env,
+      PORT: String(backendPort),
+      SERVE_FRONTEND: 'true',
+    },
   }, 'Backend');
-  const frontend = startChild(process.execPath, [viteBin, '--host', '0.0.0.0', '--strictPort'], {
-    cwd: frontendDir,
-    env: { ...process.env, NGROK_TUNNEL: 'true' },
-  }, 'Frontend');
 
-  await Promise.all([
-    waitForPort(backendPort, 'Backend', backend),
-    waitForPort(frontendPort, 'Frontend', frontend),
-  ]);
+  await waitForPort(backendPort, 'Backend', backend);
 
   const options = {
-    addr: `http://127.0.0.1:${frontendPort}`,
+    addr: `http://127.0.0.1:${backendPort}`,
     authtoken_from_env: true,
   };
   if (process.env.NGROK_DOMAIN) options.domain = process.env.NGROK_DOMAIN;
 
   tunnel = await ngrok.forward(options);
-  console.log('\n✅ HTTPS tunnel is ready:');
-  console.log(`   HTTPS tunnel: ${tunnel.url()}`);
-  console.log(`   Local app:    http://localhost:${frontendPort}`);
-  console.log('   Keep this terminal open while using the tunnel. Press Ctrl+C to stop all services.\n');
+  console.log('\n✅ HTTPS application is ready:');
+  console.log(`   Public HTTPS: ${tunnel.url()}`);
+  console.log(`   Local server: http://localhost:${backendPort}`);
+  console.log('   The public URL serves the built app, API, uploads, and Socket.IO through one origin.');
+  console.log('   Keep this terminal open while using the app. Press Ctrl+C to stop the server and tunnel.\n');
 }
 
 process.on('SIGINT', () => stopAll(0));
 process.on('SIGTERM', () => stopAll(0));
+process.stdin.resume();
 
 main().catch((error) => {
   console.error('\nDevelopment startup failed:', error.message);

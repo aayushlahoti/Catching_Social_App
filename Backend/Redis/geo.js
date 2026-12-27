@@ -112,7 +112,7 @@ async function getNearbyUsers(latitude, longitude, radiusKm = DEFAULT_RADIUS_KM,
                 GEO_KEY,
                 { longitude: lng, latitude: lat },
                 { radius: effectiveRadius, unit: 'km' },
-                ['DIST', 'COORD']
+                ['WITHDIST', 'WITHCOORD']
             );
 
             if (Array.isArray(result) && result.length > 0) {
