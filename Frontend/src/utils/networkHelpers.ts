@@ -28,44 +28,23 @@ export const getCurrentPort = (): string => {
 };
 
 /**
- * Constructs the server URL based on current host
- * If running from network IP, replaces frontend port with backend port
- * @param {number} backendPort - The backend server port (default: 8000)
+ * API calls use the Vite same-origin proxy in development and relative paths
+ * in production, so HTTPS tunnel requests never downgrade to plain HTTP.
  * @returns {string} The backend server URL
  */
-export const getServerUrl = (backendPort: number = 8000): string => {
-  const host = getCurrentHost();
-  const protocol = window.location.protocol;
-
-  // In development, connect directly to the backend using whichever LAN
-  // address or hostname the browser used to reach Vite.
-  if (import.meta.env.DEV) {
-    return `${protocol}//${host}:${backendPort}`;
-  }
-  
-  // For production domains (like onrender.com), skip the host/port to use relative paths
-  // This is safer and avoids CORS/mixed-content issues
+export const getServerUrl = (): string => {
+  // Vite proxies API, uploads, and Socket.IO to the local backend.
   return '';
 };
 
 /**
  * Constructs the socket URL for real-time connections
  * Socket connections need the full server URL without /api paths
- * @param {number} backendPort - The backend server port (default: 8000)
  * @returns {string} The socket server URL
  */
-export const getSocketUrl = (backendPort: number = 8000): string => {
-  const host = getCurrentHost();
-  const protocol = window.location.protocol;
-
-  // Socket.IO also needs the backend port when the frontend is opened from
-  // another device or through a machine hostname.
-  if (import.meta.env.DEV) {
-    return `${protocol}//${host}:${backendPort}`;
-  }
-
-  // For production domains, use the current host relative to the browser
-  return ''; 
+export const getSocketUrl = (): string => {
+  // Connect through the page origin; Vite proxies Socket.IO and upgrades WS.
+  return '';
 };
 
 /**
@@ -85,6 +64,6 @@ export const logNetworkConfig = (): void => {
  * @returns {string} The API base URL
  */
 export const getApiBaseUrl = (): string => {
-  const serverUrl = getServerUrl();
-  return `${serverUrl}/api`;
+  // Call sites include their route prefix (for example, /api/users).
+  return getServerUrl();
 };

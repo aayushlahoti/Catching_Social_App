@@ -119,8 +119,10 @@ Create a `.env` file in the **root directory** of your project with the followin
 PORT=8000
 NODE_ENV=development
 
-# Client URL (for CORS)
-CLIENT_URL=http://localhost:5173
+# ngrok HTTPS tunnel (get this token from your ngrok dashboard)
+NGROK_AUTHTOKEN=your_ngrok_authtoken
+# Optional: reserve a static ngrok domain and set it here
+# NGROK_DOMAIN=your-domain.ngrok-free.app
 
 # Database
 MONGO_URI=mongodb+srv://<username>:<url-encoded-password>@<cluster>.mongodb.net/?appName=<app-name>
@@ -147,29 +149,23 @@ REDIS_TLS=true
 - The MongoDB username/password must be a **Database Access** user; percent-encode reserved URI characters in credentials (for example, `@` as `%40`). Set `MONGO_AUTH_SOURCE` to the database where that user was created if it is not `admin`.
 - Use a Redis endpoint reachable from the machine running the app. A provider's private/internal hostname may only work inside that provider's network. Use `rediss://` (or `REDIS_TLS=true`) when the provider requires TLS, and include the provider-issued username/password. Local Redis usually uses `redis://localhost:6379` with TLS disabled.
 - JWT secrets with strong, unique keys
-- CLIENT_URL with your frontend deployment URL in production
 
 ### Running the Application
 
-**Development Mode:**
-Open two terminals from the project root and start both servers:
+**Development Mode with HTTPS tunnel:**
 
-Terminal 1 (backend):
-```bash
-npm run dev
-```
+1. Add your ngrok account token to the root `.env` as `NGROK_AUTHTOKEN` (do not
+  commit this secret). The ngrok SDK is installed with the root dependencies.
+2. Install frontend dependencies once with `npm install --prefix Frontend`.
+3. Run `npm run dev` from the project root. This starts the backend and Vite,
+  then creates an HTTPS ngrok tunnel to Vite.
+4. Open the `https://...` URL printed as `HTTPS tunnel` on any device.
 
-Terminal 2 (frontend):
-```bash
-npm run dev --prefix Frontend
-```
-
-The frontend listens on all network interfaces. On the host computer, use
-`http://localhost:5173`; from another device on the same Wi-Fi/LAN, use
-`http://<host-computer-LAN-IP>:5173` (the backend prints its LAN IP at startup).
-If the page is unreachable, allow Node.js or inbound TCP ports `5173` and `8000`
-through Windows Defender Firewall on private networks. Both devices must be on
-the same network, without guest-network/client isolation.
+API requests, uploaded assets, and Socket.IO are proxied through the same HTTPS
+origin, so browsers do not need to access the backend's plain-HTTP port directly.
+The ngrok URL may change each run unless you configure a reserved domain using
+`NGROK_DOMAIN`. Ngrok requires an account/authtoken; free-plan browser notices
+may be shown when first opening a newly generated URL.
 
 **Production Mode:**
 ```bash
