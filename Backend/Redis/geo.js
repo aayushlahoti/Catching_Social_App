@@ -5,7 +5,7 @@ const redisClient = require('./client.js');
 const GEO_KEY = 'geo:online_users';
 const META_KEY_PREFIX = 'geo:meta:';
 const DEFAULT_RADIUS_KM = 3;
-const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 minutes before a silent device expires
+const DEFAULT_TTL_MS = 15 * 1000; // Treat locations without a heartbeat for 15 seconds as offline
 
 // In-memory live location store so tracking works even if Redis is unavailable
 // userId -> { userId, username, lat, lng, updatedAt }
@@ -99,7 +99,9 @@ async function getNearbyUsers(latitude, longitude, radiusKm = DEFAULT_RADIUS_KM,
     if (!isValidLatLng(lat, lng)) return [];
 
     const radius = toFiniteNumber(radiusKm);
-    const effectiveRadius = radius && radius > 0 ? radius : DEFAULT_RADIUS_KM;
+    const effectiveRadius = radius && radius > 0
+        ? Math.min(radius, DEFAULT_RADIUS_KM)
+        : DEFAULT_RADIUS_KM;
     const cutoff = Date.now() - maxAgeMs;
 
     const merged = new Map();
@@ -139,7 +141,7 @@ async function getNearbyUsers(latitude, longitude, radiusKm = DEFAULT_RADIUS_KM,
                     // If Redis meta expired and user isn't fresh in memory, treat as stale
                     const memEntry = liveLocations.get(uid);
                     const updatedAt = meta?.updatedAt ?? memEntry?.updatedAt ?? null;
-                    if (updatedAt !== null && updatedAt < cutoff) {
+                    if (updatedAt === null || updatedAt < cutoff) {
                         staleIds.push(uid);
                         return;
                     }

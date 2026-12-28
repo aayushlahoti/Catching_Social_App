@@ -172,6 +172,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
   const coordsRef = useRef<Coordinates | null>(null)
   const userIdRef = useRef<string | null>(null)
+  const offlineUserIdsRef = useRef<Set<string>>(new Set())
   const popCounterRef = useRef(0)
 
   useEffect(() => {
@@ -187,7 +188,11 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const applyNearbyUsers = useCallback((users: unknown) => {
-    setNearbyUsers(normalizeNearbyUsers(users, userIdRef.current))
+    setNearbyUsers(
+      normalizeNearbyUsers(users, userIdRef.current).filter((nearbyUser) =>
+        !offlineUserIdsRef.current.has(nearbyUser.id)
+      )
+    )
   }, [])
 
   const refreshRequests = useCallback(async () => {
@@ -311,7 +316,12 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
     newSocket.on('user-offline', ({ userId }: { userId: string }) => {
       const offlineId = String(userId)
+      offlineUserIdsRef.current.add(offlineId)
       setNearbyUsers((prev) => prev.filter((u) => String(u.id) !== offlineId))
+    })
+
+    newSocket.on('user-online', ({ userId }: { userId: string }) => {
+      offlineUserIdsRef.current.delete(String(userId))
     })
 
     newSocket.on('request_received', (payload: RequestReceivedPayload) => {
@@ -418,42 +428,6 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       window.clearInterval(interval)
     }
   }, [socket, connected, currentCoords])
-
-  // REST API fallback sync when socket is temporarily disconnected/reconnecting
-  useEffect(() => {
-    if (!accessToken || connected || !isValidCoords(currentCoords)) return
-
-    let cancelled = false
-
-    const syncViaRest = async () => {
-      try {
-        const res = await api.authenticatedRequest<{ nearbyUsers?: NearbyUser[] }>(
-          '/api/location/update-location',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              latitude: currentCoords.lat,
-              longitude: currentCoords.lng,
-              radiusKm: NEARBY_RADIUS_KM,
-            }),
-          }
-        )
-        if (!cancelled && res.success && res.data?.nearbyUsers) {
-          applyNearbyUsers(res.data.nearbyUsers)
-        }
-      } catch (err) {
-        console.error('REST location sync failed:', err)
-      }
-    }
-
-    syncViaRest()
-    const interval = window.setInterval(syncViaRest, 5000)
-
-    return () => {
-      cancelled = true
-      window.clearInterval(interval)
-    }
-  }, [accessToken, connected, currentCoords, applyNearbyUsers])
 
   const value: SocketContextType = {
     socket,

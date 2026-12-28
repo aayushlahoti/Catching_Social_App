@@ -43,7 +43,10 @@ async function broadcastLocationUpdate(io, { userId, username, latitude, longitu
     if (!isValidLatLng(lat, lng)) return null;
 
     const parsedRadius = toFiniteNumber(radiusKm);
-    const effectiveRadius = parsedRadius && parsedRadius > 0 ? parsedRadius : DEFAULT_RADIUS_KM;
+    const effectiveRadius = parsedRadius && parsedRadius > 0
+        ? Math.min(parsedRadius, DEFAULT_RADIUS_KM)
+        : DEFAULT_RADIUS_KM;
+    const wasOffline = !userCoords.has(uid);
 
     // 1) Persist + compute nearby users from THIS user's perspective
     const nearbyUsers = await handleLocationUpdate({
@@ -64,6 +67,9 @@ async function broadcastLocationUpdate(io, { userId, username, latitude, longitu
         username: username || userCoords.get(uid)?.username || 'User',
         updatedAt: Date.now()
     });
+    if (wasOffline && io) {
+        io.emit('user-online', { userId: uid });
+    }
 
     // 2) Send the updated nearby list to ALL sockets belonging to this user
     emitToUser(io, uid, 'nearby-users', nearbyUsers);
@@ -122,15 +128,12 @@ function locationSocket(io) {
             try {
                 const removedIds = await pruneStaleUsers(DEFAULT_TTL_MS);
                 for (const id of removedIds) {
-                    const hasActiveSocket = (userSockets.get(id)?.size || 0) > 0;
-                    if (!hasActiveSocket) {
-                        await notifyUserOffline(io, id);
-                    }
+                    await notifyUserOffline(io, id);
                 }
             } catch (err) {
                 console.error('Stale location cleanup error:', err.message);
             }
-        }, 60 * 1000);
+        }, 5 * 1000);
         if (typeof cleanupTimer.unref === 'function') {
             cleanupTimer.unref();
         }
