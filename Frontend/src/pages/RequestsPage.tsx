@@ -3,16 +3,20 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
 import { getServerUrl } from '../utils/networkHelpers'
 import { useSocket } from '../contexts/SocketContext'
+import { useAuth } from '../contexts/AuthContext'
 import Button from '../components/Button'
 import './HomePage.css'
 
 type UserSnap = { id: string; username: string; avatarUrl?: string | null }
+type LikedByUser = { userId: string; userName: string; likedAt: string }
 
 function RequestsPage() {
   const navigate = useNavigate()
   const { socket, incomingRequestCount, refreshRequests, notifyRequestSent } = useSocket()
+  const { user } = useAuth()
   const [incoming, setIncoming] = useState<UserSnap[]>([])
   const [matches, setMatches] = useState<UserSnap[]>([])
+  const [likedBy, setLikedBy] = useState<LikedByUser[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const apiBaseUrl = getServerUrl()
 
@@ -24,12 +28,14 @@ function RequestsPage() {
   }
 
   const load = useCallback(async () => {
-    const [inRes, mRes] = await Promise.all([
+    const [inRes, mRes, likesRes] = await Promise.all([
       api.authenticatedRequest<{ requests: UserSnap[] }>('/api/requests/incoming'),
       api.authenticatedRequest<{ matches: UserSnap[] }>('/api/requests/matches'),
+      api.authenticatedRequest<{ likedBy: LikedByUser[] }>('/api/requests/liked-by'),
     ])
     if (inRes.success) setIncoming(inRes.data?.requests ?? [])
     if (mRes.success) setMatches(mRes.data?.matches ?? [])
+    if (likesRes.success) setLikedBy(likesRes.data?.likedBy ?? [])
     refreshRequests()
   }, [refreshRequests])
 
@@ -288,6 +294,41 @@ function RequestsPage() {
                     </button>
                   </div>
                 </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div style={{ marginTop: 12 }}>
+          <h2 style={{ color: '#fff', fontSize: 14, opacity: 0.85, margin: '10px 0' }}>
+            Liked by ({likedBy.length})
+          </h2>
+          {likedBy.length === 0 ? (
+            <div style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13 }}>No likes yet.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {likedBy.map((u) => (
+                <button
+                  key={`${u.userId}-${u.likedAt}`}
+                  type="button"
+                  onClick={() => navigate(`/profile/${u.userId}`)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    width: '100%',
+                    padding: 12,
+                    borderRadius: 16,
+                    textAlign: 'left',
+                    background: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,77,106,0.28)',
+                    color: '#fff',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span style={{ color: '#ff4d6a', fontSize: 20 }}>♥</span>
+                  <strong>{u.userName || 'Someone'}</strong>
+                </button>
               ))}
             </div>
           )}

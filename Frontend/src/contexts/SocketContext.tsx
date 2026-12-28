@@ -83,6 +83,13 @@ interface ChatDeletedPayload {
   [key: string]: unknown
 }
 
+export interface LikeAlert {
+  popKey: number
+  from: { userId: string; userName: string }
+  message: string
+  timestamp: number
+}
+
 interface SocketContextType {
   socket: Socket | null
   connected: boolean
@@ -94,12 +101,14 @@ interface SocketContextType {
   sentRequestIds: string[]
   latestRequestAlert: IncomingRequestAlert | null
   latestMatchAlert: MatchAlert | null
+  latestLikeAlert: LikeAlert | null
   latestSentToast: SentToast | null
   refreshRequests: () => Promise<void>
   markRequestSent: (userId: string) => void
   notifyRequestSent: (message: string, isMatch?: boolean) => void
   dismissRequestAlert: () => void
   dismissMatchAlert: () => void
+  dismissLikeAlert: () => void
   dismissSentToast: () => void
 }
 
@@ -159,6 +168,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const [latestRequestAlert, setLatestRequestAlert] = useState<IncomingRequestAlert | null>(null)
   const [latestMatchAlert, setLatestMatchAlert] = useState<MatchAlert | null>(null)
   const [latestSentToast, setLatestSentToast] = useState<SentToast | null>(null)
+  const [latestLikeAlert, setLatestLikeAlert] = useState<LikeAlert | null>(null)
 
   const coordsRef = useRef<Coordinates | null>(null)
   const userIdRef = useRef<string | null>(null)
@@ -222,6 +232,9 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const dismissRequestAlert = useCallback(() => setLatestRequestAlert(null), [])
   const dismissMatchAlert = useCallback(() => setLatestMatchAlert(null), [])
   const dismissSentToast = useCallback(() => setLatestSentToast(null), [])
+  const dismissLikeAlert = useCallback(() => {
+    setLatestLikeAlert(null)
+  }, [])
 
   // Auto-dismiss alerts cleanly
   useEffect(() => {
@@ -241,6 +254,12 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => setLatestSentToast(null), 3200)
     return () => window.clearTimeout(timer)
   }, [latestSentToast])
+
+  useEffect(() => {
+    if (!latestLikeAlert) return
+    const timer = window.setTimeout(() => setLatestLikeAlert(null), 7000)
+    return () => window.clearTimeout(timer)
+  }, [latestLikeAlert])
 
   // Establish authenticated Socket.IO connection
   useEffect(() => {
@@ -350,6 +369,20 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setNotifications((prev) => [...prev, { type: 'notification', ...payload }])
     })
 
+    newSocket.on('like_notification', (payload: { from?: { userId?: string; userName?: string }; message?: string; timestamp?: string }) => {
+      popCounterRef.current += 1
+      setLatestLikeAlert({
+        popKey: popCounterRef.current,
+        from: {
+          userId: String(payload?.from?.userId || ''),
+          userName: payload?.from?.userName || 'Someone',
+        },
+        message: payload?.message || 'Someone liked your profile',
+        timestamp: payload?.timestamp ? Date.parse(payload.timestamp) || Date.now() : Date.now(),
+      })
+      setNotifications((prev) => [...prev, { type: 'like', ...payload }])
+    })
+
     return () => {
       newSocket.disconnect()
       setSocket(null)
@@ -362,6 +395,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setLatestRequestAlert(null)
       setLatestMatchAlert(null)
       setLatestSentToast(null)
+      setLatestLikeAlert(null)
     }
   }, [accessToken, socketUrl, applyNearbyUsers, refreshRequests])
 
@@ -432,12 +466,14 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     sentRequestIds,
     latestRequestAlert,
     latestMatchAlert,
+    latestLikeAlert,
     latestSentToast,
     refreshRequests,
     markRequestSent,
     notifyRequestSent,
     dismissRequestAlert,
     dismissMatchAlert,
+    dismissLikeAlert,
     dismissSentToast,
   }
 

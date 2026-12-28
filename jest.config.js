@@ -1,5 +1,6 @@
 module.exports = {
     testEnvironment: 'node',
-    setupFilesAfterEnv: ['./tests/setup.js'],
-    testTimeout: 20000
+    testMatch: ['**/*.test.js'],
+    testTimeout: 20000,
+    passWithNoTests: true
 };

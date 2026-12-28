@@ -14,7 +14,9 @@ exports.initialize = (socketIo) => {
 
 //like a user's profile 
 exports.likeProfile = async (req, res) => {
-    const { userId, targetUserId, userName } = req.body;
+    const authenticatedUserId = req.user?.userId ? String(req.user.userId) : null;
+    const { targetUserId, userName } = req.body;
+    const userId = authenticatedUserId || req.body.userId;
 
     try {
         if (!isConnected()) {
@@ -134,7 +136,8 @@ exports.likeProfile = async (req, res) => {
 
 //get profiles who liked the user
 exports.getWhoLikedMe = async (req, res) => {
-    const { userId } = req.params;
+    const { userId: paramUserId } = req.params;
+    const userId = req.user?.userId ? String(req.user.userId) : paramUserId;
 
     try {
         if (!isConnected()) {
@@ -222,7 +225,8 @@ exports.getProfilesILiked = async (req, res) => {
 
 //check if user has already liked a profile
 exports.checkLikeStatus = async (req, res) => {
-    const { userId, targetUserId } = req.query;
+    const userId = req.user?.userId ? String(req.user.userId) : req.query.userId;
+    const targetUserId = req.params.targetUserId || req.query.targetUserId;
 
     try {
         if (!isConnected()) {

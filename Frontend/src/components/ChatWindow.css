@@ -17,8 +17,8 @@
   gap: 10px;
   padding: 12px 14px;
   background: rgba(12, 12, 20, 0.78);
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
 }
@@ -157,7 +157,6 @@
   gap: 8px;
   scroll-behavior: smooth;
   overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
 }
 
 .chat-messages::-webkit-scrollbar {
@@ -225,6 +224,7 @@
   background: rgba(255, 255, 255, 0.11);
   color: #f8fafc;
   border: 1px solid rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   border-bottom-left-radius: 6px;
 }
@@ -297,8 +297,8 @@
   padding: 10px 12px;
   gap: 8px;
   background: rgba(12, 12, 20, 0.84);
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
 }
@@ -387,5 +387,16 @@
   .chat-window-root {
     border-radius: 0;
     border: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .chat-window-root {
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  .chat-input-row {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   }
 }
