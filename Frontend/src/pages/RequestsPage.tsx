@@ -1,3 +1,4 @@
+/// <reference path="../styles.d.ts" />
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
