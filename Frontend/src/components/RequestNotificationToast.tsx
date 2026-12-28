@@ -17,9 +17,11 @@ function RequestNotificationToast() {
     latestRequestAlert,
     latestMatchAlert,
     latestSentToast,
+    latestLikeAlert,
     dismissRequestAlert,
     dismissMatchAlert,
     dismissSentToast,
+    dismissLikeAlert,
   } = useSocket()
 
   return (
@@ -79,6 +81,56 @@ function RequestNotificationToast() {
             onClick={(e) => {
               e.stopPropagation()
               dismissRequestAlert()
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Incoming like pop-up */}
+      {latestLikeAlert && (
+        <div
+          key={`like-${latestLikeAlert.popKey}`}
+          className="req-toast req-toast--incoming"
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            const targetId = latestLikeAlert.from.userId
+            dismissLikeAlert()
+            if (targetId) navigate(`/profile/${targetId}`)
+          }}
+        >
+          <div className="req-toast__heart-wrap">
+            <div className="req-toast__heart-circle">
+              <HeartIcon />
+            </div>
+          </div>
+          <div className="req-toast__body">
+            <div className="req-toast__title">New Like!</div>
+            <div className="req-toast__text">
+              <strong>{latestLikeAlert.from.userName}</strong> liked your profile
+            </div>
+          </div>
+          <button
+            type="button"
+            className="req-toast__action"
+            onClick={(e) => {
+              e.stopPropagation()
+              const targetId = latestLikeAlert.from.userId
+              dismissLikeAlert()
+              if (targetId) navigate(`/profile/${targetId}`)
+            }}
+          >
+            View
+          </button>
+          <button
+            type="button"
+            className="req-toast__close"
+            aria-label="Dismiss like notification"
+            onClick={(e) => {
+              e.stopPropagation()
+              dismissLikeAlert()
             }}
           >
             ×

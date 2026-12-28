@@ -24,7 +24,9 @@ router.post('/update-location', authMiddleware, async (req, res) => {
         const lat = toFiniteNumber(req.body?.latitude);
         const lng = toFiniteNumber(req.body?.longitude);
         const parsedRadius = toFiniteNumber(req.body?.radiusKm);
-        const radiusKm = parsedRadius && parsedRadius > 0 ? parsedRadius : DEFAULT_RADIUS_KM;
+        const radiusKm = parsedRadius && parsedRadius > 0
+            ? Math.min(parsedRadius, DEFAULT_RADIUS_KM)
+            : DEFAULT_RADIUS_KM;
 
         if (!userId || !isValidLatLng(lat, lng)) {
             return res.status(400).json({
@@ -112,7 +114,9 @@ router.get('/nearby', authMiddleware, async (req, res) => {
         const lat = toFiniteNumber(req.query.lat);
         const lng = toFiniteNumber(req.query.lng);
         const parsedRadius = toFiniteNumber(req.query.radiusKm);
-        const radiusKm = parsedRadius && parsedRadius > 0 ? parsedRadius : DEFAULT_RADIUS_KM;
+        const radiusKm = parsedRadius && parsedRadius > 0
+            ? Math.min(parsedRadius, DEFAULT_RADIUS_KM)
+            : DEFAULT_RADIUS_KM;
 
         if (!userId || !isValidLatLng(lat, lng)) {
             return res.status(400).json({

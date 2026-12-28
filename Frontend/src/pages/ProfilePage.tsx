@@ -88,7 +88,7 @@ function ProfilePage() {
   // Check if liked
   useEffect(() => {
     if (isOwnProfile || !user?.id || !userId) return
-    api.authenticatedRequest<{ hasLiked: boolean }>(`/api/likes/check-status/${userId}?userId=${user.id}`)
+    api.authenticatedRequest<{ hasLiked: boolean }>(`/api/likes/check-status/${userId}`)
       .then(res => {
         if (res.success) setHasLiked(!!res.data?.hasLiked)
       })
@@ -216,9 +216,10 @@ function ProfilePage() {
           setProfile(prev => prev ? { ...prev, profileImage: newPfp } : null)
           updateUser({ profileImage: newPfp })
         } else if (res.data.imageUrl) {
+          const uploadedImageUrl = res.data.imageUrl
           setPostUrls(prev => {
             const updated = [...prev]
-            updated[slot - 1] = joinUrl(apiBaseUrl, res.data.imageUrl)
+            updated[slot - 1] = joinUrl(apiBaseUrl, uploadedImageUrl)
             return updated
           })
         }

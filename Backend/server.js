@@ -22,6 +22,8 @@ const server = http.createServer(app);
 
 // Socket.io initialization
 const io = new Server(server, {
+    pingInterval: 10 * 1000,
+    pingTimeout: 5 * 1000,
     cors: {
         origin: (origin, callback) => {
             const allowedOrigins = [

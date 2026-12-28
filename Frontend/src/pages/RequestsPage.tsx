@@ -1,18 +1,20 @@
+/// <reference path="../styles.d.ts" />
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../utils/api'
 import { getServerUrl } from '../utils/networkHelpers'
 import { useSocket } from '../contexts/SocketContext'
-import Button from '../components/Button'
-import './HomePage.css'
+import './RequestsPage.css'
 
 type UserSnap = { id: string; username: string; avatarUrl?: string | null }
+type LikedByUser = { userId: string; userName: string; likedAt: string }
 
 function RequestsPage() {
   const navigate = useNavigate()
   const { socket, incomingRequestCount, refreshRequests, notifyRequestSent } = useSocket()
   const [incoming, setIncoming] = useState<UserSnap[]>([])
   const [matches, setMatches] = useState<UserSnap[]>([])
+  const [likedBy, setLikedBy] = useState<LikedByUser[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const apiBaseUrl = getServerUrl()
 
@@ -24,12 +26,14 @@ function RequestsPage() {
   }
 
   const load = useCallback(async () => {
-    const [inRes, mRes] = await Promise.all([
+    const [inRes, mRes, likesRes] = await Promise.all([
       api.authenticatedRequest<{ requests: UserSnap[] }>('/api/requests/incoming'),
       api.authenticatedRequest<{ matches: UserSnap[] }>('/api/requests/matches'),
+      api.authenticatedRequest<{ likedBy: LikedByUser[] }>('/api/requests/liked-by'),
     ])
     if (inRes.success) setIncoming(inRes.data?.requests ?? [])
     if (mRes.success) setMatches(mRes.data?.matches ?? [])
+    if (likesRes.success) setLikedBy(likesRes.data?.likedBy ?? [])
     refreshRequests()
   }, [refreshRequests])
 
@@ -90,209 +94,103 @@ function RequestsPage() {
 
   const avatar = (u: UserSnap) =>
     u.avatarUrl ? (
-      <img
-        src={joinUrl(apiBaseUrl, u.avatarUrl)}
-        alt={u.username}
-        style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
-      />
+      <img className="requests-avatar" src={joinUrl(apiBaseUrl, u.avatarUrl)} alt={u.username} />
     ) : (
-      <div
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: '50%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'rgba(255,77,106,0.22)',
-          border: '1px solid rgba(255,77,106,0.45)',
-          color: '#fff',
-          fontWeight: 800,
-          flexShrink: 0,
-        }}
-      >
+      <div className="requests-avatar requests-avatar--fallback">
         {u.username?.slice(0, 1).toUpperCase()}
       </div>
     )
 
   return (
-    <div className="home-page">
-      <div className="home-container" style={{ textAlign: 'left', alignItems: 'stretch', gap: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h1 className="home-title" style={{ fontSize: 22, marginBottom: 0 }}>
-              Requests
-            </h1>
-            {incomingRequestCount > 0 && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  padding: '3px 9px',
-                  borderRadius: 999,
-                  background: '#ff1e38',
-                  color: '#fff',
-                  fontSize: 12,
-                  fontWeight: 800,
-                  boxShadow: '0 4px 12px rgba(255,30,56,0.5)',
-                }}
-              >
-                ♥ {incomingRequestCount}
-              </span>
-            )}
+    <div className="requests-page">
+      <main className="requests-shell">
+        <button className="requests-back" type="button" onClick={() => navigate('/map')}>
+          <span aria-hidden="true">←</span>
+          <span>Back to map</span>
+        </button>
+
+        <header className="requests-header">
+          <div>
+            <p className="requests-eyebrow">YOUR CONNECTIONS</p>
+            <h1>Requests</h1>
+            <p className="requests-intro">Keep up with new people and conversations.</p>
           </div>
-          <Button
-            style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.35)', color: '#fff' }}
-            onClick={() => navigate('/map')}
-          >
-            Back
-          </Button>
-        </div>
-
-        <div style={{ marginTop: 6 }}>
-          <h2 style={{ color: '#fff', fontSize: 14, opacity: 0.85, margin: '10px 0' }}>
-            Incoming ({incoming.length})
-          </h2>
-          {incoming.length === 0 ? (
-            <div style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13 }}>No incoming requests.</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {incoming.map((u) => (
-                <div
-                  key={u.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: 12,
-                    borderRadius: 16,
-                    background: 'rgba(255,255,255,0.08)',
-                    border: '1px solid rgba(255,77,106,0.28)',
-                    transition: 'transform 0.15s ease, background 0.15s ease',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    {avatar(u)}
-                    <div
-                      style={{
-                        color: '#fff',
-                        fontWeight: 700,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {u.username}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                    <button
-                      disabled={busyId === u.id}
-                      onClick={() => accept(u)}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: 999,
-                        border: 'none',
-                        background: '#ff2d55',
-                        color: '#fff',
-                        cursor: 'pointer',
-                        fontWeight: 700,
-                      }}
-                    >
-                      Accept ♥
-                    </button>
-                    <button
-                      disabled={busyId === u.id}
-                      onClick={() => decline(u.id)}
-                      style={{
-                        padding: '8px 12px',
-                        borderRadius: 999,
-                        border: '1px solid rgba(255,255,255,0.3)',
-                        background: 'transparent',
-                        color: '#fff',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Decline
-                    </button>
-                  </div>
-                </div>
-              ))}
+          {incomingRequestCount > 0 && (
+            <div className="requests-count" aria-label={`${incomingRequestCount} new requests`}>
+              <span aria-hidden="true">♥</span> {incomingRequestCount} new
             </div>
           )}
-        </div>
+        </header>
 
-        <div style={{ marginTop: 12 }}>
-          <h2 style={{ color: '#fff', fontSize: 14, opacity: 0.85, margin: '10px 0' }}>
-            Matches ({matches.length})
-          </h2>
-          {matches.length === 0 ? (
-            <div style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13 }}>No matches yet.</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {matches.map((u) => (
-                <div
-                  key={u.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: 12,
-                    borderRadius: 16,
-                    background: 'rgba(255,255,255,0.08)',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    {avatar(u)}
-                    <div
-                      style={{
-                        color: '#fff',
-                        fontWeight: 700,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {u.username}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                    <button
-                      onClick={() => navigate(`/profile/${u.id}`)}
-                      style={{
-                        padding: '8px 12px',
-                        borderRadius: 999,
-                        border: '1px solid rgba(255,255,255,0.3)',
-                        background: 'transparent',
-                        color: '#fff',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Profile
-                    </button>
-                    <button
-                      onClick={() => navigate(`/chat/${u.id}`, { state: { otherUser: u } })}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: 999,
-                        border: 'none',
-                        background: 'linear-gradient(135deg, #ff4d6a, #ff758f)',
-                        color: '#fff',
-                        cursor: 'pointer',
-                        fontWeight: 700,
-                      }}
-                    >
-                      Chat
-                    </button>
-                  </div>
-                </div>
-              ))}
+        <div className="requests-grid">
+          <section className="requests-section requests-section--incoming">
+            <div className="requests-section-heading">
+              <div>
+                <h2>Incoming</h2>
+                <p>People hoping to connect with you</p>
+              </div>
+              <span className="requests-total">{incoming.length}</span>
             </div>
-          )}
+            {incoming.length === 0 ? (
+              <div className="requests-empty"><span aria-hidden="true">✦</span><p>No incoming requests right now.</p></div>
+            ) : (
+              <div className="requests-list">
+                {incoming.map((u) => (
+                  <article className="requests-person" key={u.id}>
+                    <div className="requests-person-info">{avatar(u)}<strong>{u.username}</strong></div>
+                    <div className="requests-actions">
+                      <button className="requests-button requests-button--primary" disabled={busyId === u.id} onClick={() => accept(u)}>Accept ♥</button>
+                      <button className="requests-button requests-button--quiet" disabled={busyId === u.id} onClick={() => decline(u.id)}>Decline</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="requests-section">
+            <div className="requests-section-heading">
+              <div><h2>Matches</h2><p>Your mutual connections</p></div>
+              <span className="requests-total">{matches.length}</span>
+            </div>
+            {matches.length === 0 ? (
+              <div className="requests-empty"><span aria-hidden="true">♡</span><p>Your matches will show up here.</p></div>
+            ) : (
+              <div className="requests-list">
+                {matches.map((u) => (
+                  <article className="requests-person" key={u.id}>
+                    <div className="requests-person-info">{avatar(u)}<strong>{u.username}</strong></div>
+                    <div className="requests-actions">
+                      <button className="requests-button requests-button--quiet" onClick={() => navigate(`/profile/${u.id}`)}>Profile</button>
+                      <button className="requests-button requests-button--primary" onClick={() => navigate(`/chat/${u.id}`, { state: { otherUser: u } })}>Chat</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="requests-section requests-section--liked">
+            <div className="requests-section-heading">
+              <div><h2>Liked by</h2><p>People who have liked your profile</p></div>
+              <span className="requests-total">{likedBy.length}</span>
+            </div>
+            {likedBy.length === 0 ? (
+              <div className="requests-empty"><span aria-hidden="true">♥</span><p>No likes yet. Check back soon.</p></div>
+            ) : (
+              <div className="requests-list">
+                {likedBy.map((u) => (
+                  <button className="requests-person requests-person--liked" key={`${u.userId}-${u.likedAt}`} type="button" onClick={() => navigate(`/profile/${u.userId}`)}>
+                    <span className="requests-like-icon" aria-hidden="true">♥</span>
+                    <strong>{u.userName || 'Someone'}</strong>
+                    <span className="requests-view-profile">View profile <span aria-hidden="true">→</span></span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
-      </div>
+      </main>
     </div>
   )
 }
