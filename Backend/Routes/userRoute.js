@@ -3,12 +3,13 @@ const router = express.Router();
 const { authMiddleware } = require('../middleware/auth.js');
 const upload = require('../middleware/upload.js');
 
-const { deleteProfilePic, updateProfilePic, signupUser, loginUser, logoutUser, updateUserDetails, updateStatus, getCurrentUser, getUserById, updateGender, updateAge, refreshUserToken, deleteUserProfile } = require('../Controllers/userCont.js');
+const { deleteProfilePic, updateProfilePic, signupUser, loginUser, googleLogin, logoutUser, updateUserDetails, updateStatus, getCurrentUser, getUserById, updateGender, updateAge, refreshUserToken, deleteUserProfile } = require('../Controllers/userCont.js');
 
 //Public routes without the jwt authentication 
 
 router.post('/signup', signupUser);
 router.post('/login', loginUser);
+router.post('/google', googleLogin);
 
 //protecteed routes with jwt authentication 
 

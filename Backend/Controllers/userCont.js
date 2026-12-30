@@ -6,11 +6,58 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const cookies = require('cookie-parser');
 const dotenv = require('dotenv');
 const redisClient = require('../Redis/client.js');
 const { isConnected } = require('../Database/db.js');
 dotenv.config();
+
+const googleOAuthClient = new OAuth2Client();
+
+const createGoogleUsername = async (displayName, email) => {
+    const source = (displayName || email.split('@')[0] || 'user')
+        .normalize('NFKD')
+        .replace(/[^a-zA-Z0-9_]/g, '')
+        .slice(0, 15);
+    const base = source.length >= 3 ? source : 'user';
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+        const suffix = attempt === 0 ? '' : String(Math.floor(1000 + Math.random() * 9000));
+        const username = `${base.slice(0, 15 - suffix.length)}${suffix}`;
+        if (!(await User.exists({ username }))) return username;
+    }
+
+    return `user${Date.now().toString().slice(-10)}`;
+};
+
+const issueSession = (user, res) => {
+    const token = jwt.sign(
+        { userId: user._id, username: user.username },
+        process.env.JWT_SECRET,
+        { expiresIn: process.env.JWT_EXPIRES_IN }
+    );
+    const refreshToken = jwt.sign(
+        { userId: user._id, username: user.username },
+        process.env.JWT_REFRESH_TOKEN_SECRET,
+        { expiresIn: process.env.JWT_REFRESH_TOKEN_EXPIRES_IN }
+    );
+
+    res.cookie('refreshToken', refreshToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'Strict',
+        maxAge: 30 * 24 * 60 * 60 * 1000
+    });
+    res.cookie('token', token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'Strict' : 'Lax',
+        maxAge: 24 * 60 * 60 * 1000
+    });
+
+    return token;
+};
 
 
 //1 -------> signup user 
@@ -131,6 +178,13 @@ exports.loginUser = async (req, res) => {
             });
         }
 
+        if (!user.password) {
+            return res.status(401).json({
+                success: false,
+                message: "This account uses Google sign-in."
+            });
+        }
+
         //verify password
         const isPasswordValid = await bcrypt.compare(password, user.password);
         if (!isPasswordValid) {
@@ -194,6 +248,76 @@ exports.loginUser = async (req, res) => {
             message: "Internal server error",
             error: error.message
         });
+    }
+};
+
+// Google Identity Services sends a signed ID token; verify it server-side.
+exports.googleLogin = async (req, res) => {
+    try {
+        if (!isConnected()) {
+            return res.status(503).json({ success: false, message: "Database connection is not established." });
+        }
+        if (!process.env.GOOGLE_CLIENT_ID) {
+            return res.status(503).json({ success: false, message: "Google sign-in is not configured on the server." });
+        }
+
+        const credential = req.body?.credential;
+        if (typeof credential !== 'string' || !credential) {
+            return res.status(400).json({ success: false, message: "Google credential is required." });
+        }
+
+        let ticket;
+        try {
+            ticket = await googleOAuthClient.verifyIdToken({
+                idToken: credential,
+                audience: process.env.GOOGLE_CLIENT_ID
+            });
+        } catch {
+            return res.status(401).json({ success: false, message: "Google sign-in could not be verified. Please try again." });
+        }
+        const payload = ticket.getPayload();
+        if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+            return res.status(401).json({ success: false, message: "Google account email could not be verified." });
+        }
+
+        let user = await User.findOne({ googleId: payload.sub }).select('+googleId');
+        if (!user) {
+            const username = await createGoogleUsername(payload.name, payload.email);
+            try {
+                user = await User.create({
+                    username,
+                    email: payload.email,
+                    googleId: payload.sub
+                });
+            } catch (error) {
+                // Handle simultaneous first sign-ins for the same Google identity.
+                if (error.code !== 11000) throw error;
+                user = await User.findOne({ googleId: payload.sub }).select('+googleId');
+                if (!user) throw error;
+            }
+        }
+
+        const token = issueSession(user, res);
+        return res.status(200).json({
+            success: true,
+            message: "Google sign-in successful",
+            data: {
+                token,
+                user: {
+                    id: user._id,
+                    username: user.username,
+                    profileImage: user.profileImage,
+                    age: user.age,
+                    profesion: user.profesion,
+                    status: user.status,
+                    isOnline: user.isOnline,
+                    gender: user.gender
+                }
+            }
+        });
+    } catch (error) {
+        console.error('Google sign-in error:', error.message);
+        return res.status(500).json({ success: false, message: "Google sign-in could not be completed. Please try again." });
     }
 };
 

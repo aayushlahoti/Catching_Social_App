@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext'
 import Input from '../components/Input'
 import Button from '../components/Button'
 import IconButton from '../components/IconButton'
+import GoogleAuthButton from '../components/GoogleAuthButton'
 import { validateLoginForm } from '../utils/validation'
 import { api } from '../utils/api'
 import './LoginPage.css'
@@ -11,6 +12,11 @@ import './LoginPage.css'
 function LoginPage() {
   const navigate = useNavigate()
   const { setAuth, isAuthenticated } = useAuth()
+
+  const handleGoogleAuthenticated = (token: string, user: { id: string; username: string }) => {
+    setAuth(token, user)
+    navigate('/map')
+  }
 
   const [formData, setFormData] = useState({
     username: '',
@@ -124,6 +130,7 @@ function LoginPage() {
             {isSubmitting ? 'Logging in...' : 'Log in'}
           </Button>
         </form>
+        <GoogleAuthButton label="login" onAuthenticated={handleGoogleAuthenticated} />
       </div>
 
       <IconButton

@@ -16,6 +16,7 @@ import MapPage from './pages/MapPage'
 import ProfilePage from './pages/ProfilePage'
 import ChatPage from './pages/ChatPage'
 import RequestsPage from './pages/RequestsPage'
+import { GoogleOAuthProvider } from '@react-oauth/google'
 
 function AppRoutes() {
   const { accessToken, refreshAccessToken } = useAuth()
@@ -80,7 +81,8 @@ function AppRoutes() {
 }
 
 function App() {
-  return (
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
+  const app = (
     <Router>
       <AuthProvider>
         <LocationProvider>
@@ -92,6 +94,10 @@ function App() {
       </AuthProvider>
     </Router>
   )
+
+  return googleClientId
+    ? <GoogleOAuthProvider clientId={googleClientId}>{app}</GoogleOAuthProvider>
+    : app
 }
 
 export default App

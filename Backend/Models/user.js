@@ -12,11 +12,21 @@ const userSchema = new mongoose.Schema({
     },
     password: {
         type: String,
-        required: true,
+        required: function () { return !this.googleId; },
         minlength: 6,
         maxlength: 100,
         //when userid is selected, the password will not be fetched 
         select: false,
+    },
+    email: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        maxlength: 254
+    },
+    googleId: {
+        type: String,
+        select: false
     },
 
     location: {
@@ -86,6 +96,7 @@ const userSchema = new mongoose.Schema({
 
 //this is for geo loation queries + it enables fast radius search queries
 userSchema.index({ location: '2dsphere' });
+userSchema.index({ googleId: 1 }, { unique: true, sparse: true });
 
 //hashing the password before storing in database 
 userSchema.pre('save', async function () {
