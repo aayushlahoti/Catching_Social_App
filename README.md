@@ -137,6 +137,9 @@ JWT_EXPIRES_IN=7d
 JWT_REFRESH_TOKEN_SECRET=your_refresh_token_secret
 JWT_REFRESH_TOKEN_EXPIRES_IN=30d
 
+# Google OAuth (public OAuth client ID; no client secret is used by this flow)
+GOOGLE_CLIENT_ID=your_google_web_client_id.apps.googleusercontent.com
+
 # Redis Cache & Presence
 REDIS_URL=rediss://default:<url-encoded-password>@<host>:<port>
 # For local Redis, use REDIS_URL=redis://localhost:6379 and REDIS_TLS=false
@@ -149,6 +152,7 @@ REDIS_TLS=true
 - The MongoDB username/password must be a **Database Access** user; percent-encode reserved URI characters in credentials (for example, `@` as `%40`). Set `MONGO_AUTH_SOURCE` to the database where that user was created if it is not `admin`.
 - Use a Redis endpoint reachable from the machine running the app. A provider's private/internal hostname may only work inside that provider's network. Use `rediss://` (or `REDIS_TLS=true`) when the provider requires TLS, and include the provider-issued username/password. Local Redis usually uses `redis://localhost:6379` with TLS disabled.
 - JWT secrets with strong, unique keys
+- Set `GOOGLE_CLIENT_ID` in the root `.env`, then create `Frontend/.env.local` with the same value as `VITE_GOOGLE_CLIENT_ID`. In Google Cloud Console, add each frontend URL you use (for example `http://localhost:5173` and your HTTPS tunnel origin) to **Authorized JavaScript origins**. This implementation verifies Google ID tokens on the backend, so do not put a client secret in the frontend or commit one to the repository.
 
 ### Running the Application
 

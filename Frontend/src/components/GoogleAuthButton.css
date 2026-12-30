@@ -1,0 +1,71 @@
+.google-auth-section {
+  width: 100%;
+  margin-top: 24px;
+}
+
+.google-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 20px;
+  color: rgba(255, 255, 255, 0.54);
+  font: 500 11px/1 'Inter', sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.google-auth-divider::before,
+.google-auth-divider::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.google-auth-control {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+  transition: opacity 160ms ease;
+}
+
+.google-auth-control > div {
+  max-width: 100%;
+}
+
+.google-auth-control.is-loading {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
+.google-auth-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 24px;
+  background: rgba(15, 15, 20, 0.2);
+  color: #fff;
+  font: 600 13px 'Inter', sans-serif;
+  pointer-events: none;
+}
+
+.google-auth-unconfigured,
+.google-auth-error {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.64);
+  font: 13px/1.5 'Inter', sans-serif;
+  text-align: center;
+}
+
+.google-auth-error {
+  margin-top: 12px;
+  color: #ff8a8a;
+}
+
+@media (max-width: 420px) {
+  .google-auth-control iframe {
+    max-width: 100%;
+  }
+}

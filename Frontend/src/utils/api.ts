@@ -173,6 +173,35 @@ export const api = {
     }
   },
 
+  async googleLogin(credential: string): Promise<ApiResponse> {
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/users/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ credential }),
+      })
+      const responseData = await response.json()
+
+      if (response.ok) {
+        return {
+          success: true,
+          data: responseData?.data,
+          accessToken: responseData?.data?.token ?? null,
+          user: responseData?.data?.user ?? null,
+          message: responseData?.message || 'Google sign-in successful',
+        }
+      }
+
+      return {
+        success: false,
+        message: responseData?.message || 'Google sign-in failed. Please try again.',
+      }
+    } catch {
+      return { success: false, message: 'Network error. Please try again.' }
+    }
+  },
+
   async logout(): Promise<ApiResponse> {
     try {
       const response = await fetch(`${apiBaseUrl}/api/users/logout`, {

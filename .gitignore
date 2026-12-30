@@ -6,6 +6,8 @@ package-lock.json
 # Environment variables
 .env
 **/.env
+.env.local
+**/.env.local
 
 # Build artifacts
 dist/
@@ -37,3 +39,5 @@ CROSS_NETWORK_SETUP.md
 IMPLEMENTATION_SUMMARY.md
 WALKTHROUGH.md
 QUICK_NETWORK_REFERENCE.md
+
+catching_oAuthID.json

@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@react-oauth/google": "^0.13.5",
     "@vitejs/plugin-react": "^5.1.1",
     "catching-new-workspace": "file:..",
     "leaflet": "^1.9.4",
