@@ -69,10 +69,11 @@ function SignupPage() {
         confirmPassword: formData.confirmPassword,
       })
 
-      if (result.success) {
-        // According to JWT flow: signup → store token in memory → redirect to login
-        // But we're redirecting to login as per the flow spec
-        navigate('/login')
+      if (result.success && result.accessToken && result.user) {
+        setAuth(result.accessToken, result.user)
+        navigate('/map')
+      } else if (result.success) {
+        setErrors({ submit: 'Your account was created, but sign-in could not be completed. Please try again.' })
       } else {
         setErrors({ submit: result.message || 'Registration failed. Please try again.' })
       }
