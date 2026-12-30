@@ -112,19 +112,8 @@ exports.signupUser = async (req, res) => {
             age,
             gender
         });
-        //generating jwt token
-        const token = jwt.sign(
-            { userId: newUser._id, username: newUser.username },
-            process.env.JWT_SECRET,
-            { expiresIn: process.env.JWT_EXPIRES_IN }
-        );
-        //setting generic token cookie
-        res.cookie('token', token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: process.env.NODE_ENV === 'production' ? 'Strict' : 'Lax',
-            maxAge: 24 * 60 * 60 * 1000 // 1 day
-        });
+        // Create the same access + refresh session used by regular login.
+        const token = issueSession(newUser, res);
 
         //returning success response
         res.status(201).json({

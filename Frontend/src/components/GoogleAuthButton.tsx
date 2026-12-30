@@ -9,7 +9,7 @@ interface GoogleUser {
 }
 
 interface GoogleAuthButtonProps {
-  label: 'login' | 'signup'
+  label: 'login' | 'signup' | 'continue'
   onAuthenticated: (token: string, user: GoogleUser) => void
 }
 
@@ -44,7 +44,7 @@ function GoogleAuthButton({ label, onAuthenticated }: GoogleAuthButtonProps) {
           <GoogleLogin
             onSuccess={(response) => void handleSuccess(response.credential)}
             onError={() => setError('Google sign-in was cancelled or failed. Please try again.')}
-            text={label === 'signup' ? 'signup_with' : 'signin_with'}
+            text={label === 'signup' ? 'signup_with' : label === 'continue' ? 'continue_with' : 'signin_with'}
             theme="outline"
             shape="pill"
             size="large"

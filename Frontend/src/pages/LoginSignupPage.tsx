@@ -2,11 +2,17 @@ import { useNavigate } from 'react-router-dom'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import Button from '../components/Button'
+import GoogleAuthButton from '../components/GoogleAuthButton'
 import './LoginSignupPage.css'
 
 function LoginSignupPage() {
   const navigate = useNavigate()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, setAuth } = useAuth()
+
+  const handleGoogleAuthenticated = (token: string, user: { id: string; username: string }) => {
+    setAuth(token, user)
+    navigate('/map')
+  }
 
   // Redirect if already authenticated
   if (isAuthenticated) {
@@ -21,6 +27,11 @@ function LoginSignupPage() {
         <div className="bg-layer layer-3"></div>
       </div>
       <div className="content-container">
+        <header className="auth-choice-heading">
+          <p className="auth-choice-eyebrow">CATCHING</p>
+          <h1>Meet people nearby.</h1>
+          <p>Sign in or create an account to get started.</p>
+        </header>
         <div className="buttons-container">
           <Button
             onClick={() => navigate('/login')}
@@ -49,6 +60,9 @@ function LoginSignupPage() {
           >
             SIGN UP
           </Button>
+        </div>
+        <div className="auth-choice-google">
+          <GoogleAuthButton label="continue" onAuthenticated={handleGoogleAuthenticated} />
         </div>
       </div>
     </div>
